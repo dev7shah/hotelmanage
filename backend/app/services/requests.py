@@ -30,11 +30,14 @@ from app.schemas import (
     GuestRequestOut,
     GuestRequestResolveIn,
     ProcessingState,
+    ResolveNoteIn,
+    ResolveTaskIn,
 )
 from app.seed import hotel_day_end_utc
 from app.services.rooms import note_to_schema, task_to_schema
 
 INTERRUPTED_THRESHOLD = timedelta(seconds=30)
+RequestChannel = Literal["web", "in_room", "whatsapp"]
 
 
 def _resolve_valid_until(
@@ -45,6 +48,43 @@ def _resolve_valid_until(
     if duration == "today":
         return hotel_day_end_utc(created_at, tz_name)
     return None
+
+
+def add_request_items(
+    db: Session,
+    req: GuestRequest,
+    tasks: list[ResolveTaskIn],
+    notes: list[ResolveNoteIn],
+    now: datetime,
+    settings: Settings,
+) -> None:
+    for task in tasks:
+        db.add(
+            Task(
+                room_id=req.room_id,
+                stay_id=req.stay_id,
+                source_request_id=req.id,
+                type=task.type,
+                description=task.description,
+                quantity=task.quantity,
+                status=TaskStatus.PENDING,
+                created_at=now,
+            )
+        )
+    for note in notes:
+        db.add(
+            GuestNote(
+                room_id=req.room_id,
+                stay_id=req.stay_id,
+                source_request_id=req.id,
+                type=note.type,
+                content=note.content,
+                valid_until=_resolve_valid_until(
+                    note.duration, req.created_at, settings.hotel_timezone
+                ),
+                created_at=now,
+            )
+        )
 
 
 def _compute_processing_state(req: GuestRequest, now_utc: datetime) -> ProcessingState:
@@ -105,6 +145,7 @@ def _hydrate_requests(db: Session, requests: list[GuestRequest]) -> list[GuestRe
                 is_current_stay=is_current_stay,
                 processing_state=_compute_processing_state(req, now_utc),
                 channel=req.channel,
+                action_code=req.action_code,
                 external_message_id=req.external_message_id,
                 original_message=req.original_message,
                 status=GuestRequestStatus(req.status),
@@ -122,14 +163,17 @@ def _hydrate_requests(db: Session, requests: list[GuestRequest]) -> list[GuestRe
     return results
 
 
-def _check_existing_by_external_id(
-    db: Session, payload: GuestRequestCreateIn
+def find_request_replay(
+    db: Session,
+    payload: GuestRequestCreateIn,
+    channel: RequestChannel,
+    action_code: str | None = None,
 ) -> GuestRequestOut | None:
     if payload.external_message_id is None:
         return None
     existing = db.scalar(
         select(GuestRequest).where(
-            GuestRequest.channel == payload.channel,
+            GuestRequest.channel == channel,
             GuestRequest.external_message_id == payload.external_message_id,
         )
     )
@@ -138,12 +182,26 @@ def _check_existing_by_external_id(
     if (
         existing.room_id != payload.room_id
         or existing.original_message != payload.message
+        or existing.action_code != action_code
         or (payload.stay_id is not None and existing.stay_id != payload.stay_id)
     ):
         raise ConflictError(
             "IDEMPOTENCY_CONFLICT",
             "This submission identifier was already used for a different stay or message.",
         )
+    if channel != "web":
+        room = db.scalar(
+            select(Room)
+            .where(Room.id == existing.room_id)
+            .execution_options(populate_existing=True)
+            .with_for_update(read=True)
+        )
+        if (
+            room is None
+            or room.status != RoomStatus.OCCUPIED
+            or room.current_stay_id != existing.stay_id
+        ):
+            raise AppError(401, "STAY_ENDED", "This guest session has ended.")
     return _hydrate_requests(db, [existing])[0]
 
 
@@ -154,6 +212,8 @@ def submit_guest_request(
     rate_limiter: RequestRateLimiter,
     settings: Settings,
     client_ip: str,
+    *,
+    channel: RequestChannel = "web",
 ) -> tuple[GuestRequestOut, bool]:
     """Two-transaction persist-first guest request extraction pipeline.
 
@@ -161,7 +221,7 @@ def submit_guest_request(
     """
     # Fast deduplication check before consuming rate-limit or AI quota
     with db.begin():
-        existing_out = _check_existing_by_external_id(db, payload)
+        existing_out = find_request_replay(db, payload, channel)
         if existing_out is not None:
             return existing_out, False
 
@@ -175,7 +235,7 @@ def submit_guest_request(
     # TX1: Validate occupied room & stay, persist raw message, and commit before calling LLM
     try:
         with db.begin():
-            existing_out = _check_existing_by_external_id(db, payload)
+            existing_out = find_request_replay(db, payload, channel)
             if existing_out is not None:
                 return existing_out, False
 
@@ -197,7 +257,7 @@ def submit_guest_request(
             guest_request = GuestRequest(
                 room_id=room.id,
                 stay_id=room.current_stay_id,
-                channel=payload.channel,
+                channel=channel,
                 external_message_id=payload.external_message_id,
                 original_message=payload.message,
                 status=GuestRequestStatus.RECEIVED,
@@ -210,7 +270,7 @@ def submit_guest_request(
     except IntegrityError:
         # Handle concurrent retry racing past initial lookup on uq_guest_req_channel_ext_id
         with db.begin():
-            existing_out = _check_existing_by_external_id(db, payload)
+            existing_out = find_request_replay(db, payload, channel)
             if existing_out is not None:
                 return existing_out, False
         raise
@@ -397,34 +457,7 @@ def resolve_guest_request(
                     ),
                 )
 
-            for task_in in payload.tasks:
-                db.add(
-                    Task(
-                        room_id=room.id,
-                        stay_id=req.stay_id,
-                        source_request_id=req.id,
-                        type=task_in.type,
-                        description=task_in.description,
-                        quantity=task_in.quantity,
-                        status=TaskStatus.PENDING,
-                        created_at=now_utc,
-                    )
-                )
-            for note_in in payload.notes:
-                db.add(
-                    GuestNote(
-                        room_id=room.id,
-                        stay_id=req.stay_id,
-                        source_request_id=req.id,
-                        type=note_in.type,
-                        content=note_in.content,
-                        valid_until=_resolve_valid_until(
-                            note_in.duration, req.created_at, settings.hotel_timezone
-                        ),
-                        created_at=now_utc,
-                    )
-                )
-
+            add_request_items(db, req, payload.tasks, payload.notes, now_utc, settings)
             req.resolution_note = payload.resolution_note or "Approved and tasks created by staff"
         else:
             req.resolution_note = payload.resolution_note or "Dismissed by staff"

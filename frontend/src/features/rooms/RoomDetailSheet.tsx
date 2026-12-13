@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Check, CheckCircle2, Clock, User } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, User } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { StatusBadge, Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ResponsiveSheet } from "@/components/ui/sheet";
+import { RoomArrivalTag } from "@/features/rooms/RoomArrivalTag";
 import {
   ApiError,
   assignTaskCleaner,
@@ -13,17 +14,18 @@ import {
   completeTask,
   fetchRoomDetail,
 } from "@/lib/api";
-import { formatRelativeAge } from "@/lib/utils";
+import { formatDirtyElapsed, formatRelativeAge, isPreferenceCurrent } from "@/lib/hotel-time";
 import type { Cleaner, RoomDetail, RoomSummary, Task } from "@/types/api";
 
 interface RoomDetailSheetProps {
   room: RoomSummary | null;
   cleaners: Cleaner[];
+  now: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDetailSheetProps) {
+export function RoomDetailSheet({ room, cleaners, now, open, onOpenChange }: RoomDetailSheetProps) {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -113,6 +115,9 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
     (t) => t.type !== "turnover_cleaning",
   );
   const pastTasks = (currentRoom.tasks ?? []).filter((t) => t.status !== "pending");
+  const activeNotes = currentRoom.active_notes.filter(
+    (note) => isPreferenceCurrent(note.valid_until, now),
+  );
 
   return (
     <ResponsiveSheet
@@ -125,20 +130,20 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
         {/* Status & Arrival row */}
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={currentRoom.status} />
-          {currentRoom.arrival_label ? (
-            <Tag tone={currentRoom.is_arriving_today ? "amber" : "neutral"}>
-              <Clock className="h-3 w-3" />
-              {currentRoom.arrival_label}
-            </Tag>
-          ) : null}
+          <RoomArrivalTag room={currentRoom} now={now} />
           {currentRoom.unresolved_request_count > 0 ? (
-            <Link to="/inbox" onClick={() => onOpenChange(false)}>
+            <Link to="/staff/inbox" onClick={() => onOpenChange(false)}>
               <Tag tone="amber">
                 {currentRoom.unresolved_request_count} awaiting review
               </Tag>
             </Link>
           ) : null}
         </div>
+        {currentRoom.arrival_label && currentRoom.next_arrival_at ? (
+          <p className="-mt-3 text-xs text-zinc-500">
+            <time dateTime={currentRoom.next_arrival_at}>{currentRoom.arrival_label}</time>
+          </p>
+        ) : null}
 
         {/* Action feedback / errors */}
         {detailQuery.isError ? (
@@ -178,13 +183,13 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
         ) : null}
 
         {/* Active guest preferences */}
-        {currentRoom.active_notes.length > 0 ? (
+        {activeNotes.length > 0 ? (
           <section className="space-y-2">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
               Guest Preferences
             </h3>
             <div className="space-y-2">
-              {currentRoom.active_notes.map((note) => (
+              {activeNotes.map((note) => (
                 <div
                   key={note.id}
                   className="rounded-xl border border-[#EDE9DF] bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-zinc-800"
@@ -232,7 +237,9 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
               </select>
             </div>
             <p className="text-xs text-zinc-500">
-              Turnover task opened {formatRelativeAge(turnoverTask.created_at)}.
+              <time dateTime={turnoverTask.created_at}>
+                {formatDirtyElapsed(turnoverTask.created_at, now)}
+              </time>
             </p>
           </section>
         ) : null}
@@ -264,6 +271,7 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
                 <ServiceTaskRow
                   key={task.id}
                   task={task}
+                  now={now}
                   cleaners={cleaners}
                   disabled={isMutating}
                   onAssign={(cleanerId) =>
@@ -285,7 +293,7 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
               </h3>
               {currentRoom.unresolved_request_count > 0 ? (
                 <Link
-                  to="/inbox"
+                  to="/staff/inbox"
                   onClick={() => onOpenChange(false)}
                   className="text-xs font-medium text-amber-800 underline underline-offset-2"
                 >
@@ -302,7 +310,7 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
                   <p className="[overflow-wrap:anywhere] text-zinc-800">“{req.original_message}”</p>
                   <p className="mt-1 flex items-center justify-between text-[11px] text-zinc-500">
                     <span className="capitalize">{req.status.replace("_", " ")}</span>
-                    <span>{formatRelativeAge(req.created_at)}</span>
+                    <time dateTime={req.created_at}>{formatRelativeAge(req.created_at, now)}</time>
                   </p>
                 </div>
               ))}
@@ -372,12 +380,14 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
 
 function ServiceTaskRow({
   task,
+  now,
   cleaners,
   disabled,
   onAssign,
   onComplete,
 }: {
   task: Task;
+  now: number;
   cleaners: Cleaner[];
   disabled: boolean;
   onAssign: (cleanerId: number | null) => void;
@@ -392,7 +402,7 @@ function ServiceTaskRow({
             {task.description}
           </p>
           <p className="mt-0.5 text-xs text-zinc-500">
-            Service request · {formatRelativeAge(task.created_at)}
+            Service request · <time dateTime={task.created_at}>{formatRelativeAge(task.created_at, now)}</time>
           </p>
         </div>
         <Button

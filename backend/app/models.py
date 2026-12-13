@@ -64,6 +64,12 @@ class BookingProcessingResult(StrEnum):
     IGNORED_REDUNDANT = "ignored_redundant"
 
 
+class WhatsAppReply(Base):
+    __tablename__ = "whatsapp_replies"
+
+    message_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+
+
 class Cleaner(Base):
     __tablename__ = "cleaners"
 
@@ -130,6 +136,7 @@ class GuestRequest(Base):
     )
     stay_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     channel: Mapped[str] = mapped_column(String(32), nullable=False, default="web")
+    action_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
     external_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     original_message: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(

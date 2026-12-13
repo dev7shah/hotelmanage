@@ -1,18 +1,22 @@
-import { AlertCircle, CheckSquare, Clock, MessageSquareWarning, User } from "lucide-react";
+import { AlertCircle, CheckSquare, MessageSquareWarning, User } from "lucide-react";
 
-import { StatusBadge, Tag } from "@/components/ui/badge";
-import { cn, formatRelativeAge } from "@/lib/utils";
+import { StatusBadge } from "@/components/ui/badge";
+import { RoomArrivalTag } from "@/features/rooms/RoomArrivalTag";
+import { formatDirtyElapsed, isPreferenceCurrent } from "@/lib/hotel-time";
+import { cn } from "@/lib/utils";
 import type { RoomSummary } from "@/types/api";
 
 interface RoomCardProps {
   room: RoomSummary;
+  now: number;
   onSelect: (room: RoomSummary) => void;
   showStatusBadge?: boolean;
 }
 
-export function RoomCard({ room, onSelect, showStatusBadge = false }: RoomCardProps) {
+export function RoomCard({ room, now, onSelect, showStatusBadge = false }: RoomCardProps) {
   const serviceTasks = room.pending_tasks.filter((t) => t.type !== "turnover_cleaning");
   const isDirtyUnassigned = room.status === "dirty" && !room.assigned_cleaner;
+  const activeNotes = room.active_notes.filter((note) => isPreferenceCurrent(note.valid_until, now));
 
   return (
     <button
@@ -37,18 +41,13 @@ export function RoomCard({ room, onSelect, showStatusBadge = false }: RoomCardPr
           <p className="mt-0.5 text-xs text-zinc-500">{room.room_type}</p>
         </div>
 
-        {room.arrival_label ? (
-          <Tag tone={room.is_arriving_today ? "amber" : "neutral"} className="shrink-0">
-            <Clock className="h-3 w-3" />
-            {room.arrival_label}
-          </Tag>
-        ) : null}
+        <RoomArrivalTag room={room} now={now} />
       </div>
 
       {/* Operational details */}
       <div className="mt-3 space-y-2">
         {room.status === "dirty" ? (
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <User
               className={cn("h-3.5 w-3.5 shrink-0", isDirtyUnassigned ? "text-amber-700" : "text-zinc-500")}
             />
@@ -58,9 +57,12 @@ export function RoomCard({ room, onSelect, showStatusBadge = false }: RoomCardPr
               <span className="font-medium text-amber-800">No cleaner assigned</span>
             )}
             {room.active_turnover_task ? (
-              <span className="ml-auto tabular-nums text-[11px] text-zinc-400">
-                {formatRelativeAge(room.active_turnover_task.created_at)}
-              </span>
+              <time
+                dateTime={room.active_turnover_task.created_at}
+                className="ml-auto tabular-nums text-[11px] text-zinc-500"
+              >
+                {formatDirtyElapsed(room.active_turnover_task.created_at, now)}
+              </time>
             ) : null}
           </div>
         ) : null}
@@ -92,9 +94,9 @@ export function RoomCard({ room, onSelect, showStatusBadge = false }: RoomCardPr
           </div>
         ) : null}
 
-        {room.active_notes.length > 0 ? (
+        {activeNotes.length > 0 ? (
           <div className="space-y-1">
-            {room.active_notes.map((note) => (
+            {activeNotes.map((note) => (
               <div
                 key={note.id}
                 className="flex items-start gap-1.5 rounded-lg border border-[#EDE9DF] bg-[#FAF8F3] px-2.5 py-1.5 text-xs text-zinc-700"

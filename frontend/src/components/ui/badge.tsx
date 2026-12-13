@@ -52,13 +52,14 @@ export function Tag({
   className,
 }: {
   children: ReactNode;
-  tone?: "neutral" | "amber" | "slate";
+  tone?: "neutral" | "amber" | "slate" | "red";
   className?: string;
 }) {
   const tones = {
     neutral: "bg-[#F5F4F0] text-zinc-700 border-[#E6E4DE]",
     amber: "bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]",
     slate: "bg-[#F1F5F9] text-[#334155] border-[#CBD5E1]",
+    red: "bg-red-50 text-red-800 border-red-200",
   };
   return (
     <span

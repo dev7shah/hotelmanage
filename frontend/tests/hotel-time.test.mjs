@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  createHotelFormatters,
+  estimateServerTime,
+  formatDirtyElapsed,
+  formatRelativeAge,
+  getArrivalTiming,
+  isPreferenceCurrent,
+} from "../src/lib/hotel-time.ts";
+
+test("advances from the server time without treating clock ticks as successful syncs", () => {
+  const serverTime = Date.parse("2027-01-11T05:00:00Z");
+  const receivedAt = Date.parse("2027-01-11T07:00:00Z");
+  const anchor = { serverTime, receivedAt };
+  assert.equal(estimateServerTime(anchor, receivedAt - 500), serverTime);
+  const now = estimateServerTime(anchor, receivedAt + 120_000);
+  assert.equal(now, serverTime + 120_000);
+  assert.equal(formatRelativeAge(anchor.serverTime, now), "2m ago");
+});
+
+test("uses the scheduled arrival instant for countdown and urgency", () => {
+  const arrival = "2027-01-10T15:00:00-05:00";
+  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T18:59:59Z")), {
+    label: "Arrival in 1h 1m", urgency: "scheduled",
+  });
+  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T19:00:00Z")), {
+    label: "Arrival due in 1h", urgency: "soon",
+  });
+  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T19:59:30Z")), {
+    label: "Arrival due in <1m", urgency: "soon",
+  });
+  assert.equal(getArrivalTiming(arrival, false, Date.parse("2027-01-10T19:59:30Z")).urgency, "scheduled");
+  assert.equal(getArrivalTiming(null, true, Date.parse(arrival)), null);
+});
+
+test("dirty rooms remain visibly overdue after the hotel date changes", () => {
+  const arrival = "2027-01-10T23:55:00-05:00";
+  const due = Date.parse(arrival);
+  assert.deepEqual(getArrivalTiming(arrival, true, due), {
+    label: "Arrival due now", urgency: "overdue",
+  });
+  assert.deepEqual(getArrivalTiming(arrival, true, due + 1), {
+    label: "Arrival overdue <1m", urgency: "overdue",
+  });
+  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-11T05:10:00Z")), {
+    label: "Arrival overdue 15m", urgency: "overdue",
+  });
+  assert.equal(getArrivalTiming(arrival, false, due + 1), null);
+});
+
+test("converts midnight and the calendar day in the configured hotel timezone", () => {
+  const hotel = createHotelFormatters("Asia/Kolkata");
+  const newYear = Date.parse("2026-12-31T18:30:00Z");
+  assert.equal(hotel.day.format(newYear - 1), "12/31/2026");
+  assert.equal(hotel.day.format(newYear), "01/01/2027");
+  assert.equal(hotel.time.format(newYear), "00:00");
+  assert.equal(hotel.date.format(newYear), "Fri, Jan 1");
+});
+
+test("display time follows DST while countdowns measure real elapsed time", () => {
+  const hotel = createHotelFormatters("America/New_York");
+  const before = Date.parse("2026-03-08T06:59:00Z");
+  const arrival = "2026-03-08T07:00:00Z";
+  assert.equal(hotel.time.format(before), "01:59");
+  assert.equal(hotel.time.format(Date.parse(arrival)), "03:00");
+  assert.equal(hotel.day.format(before), hotel.day.format(Date.parse(arrival)));
+  assert.equal(getArrivalTiming(arrival, true, before).label, "Arrival due in 1m");
+});
+
+test("ages turnover and request timestamps and expires notes at the recorded instant", () => {
+  const stamp = "2027-01-11T05:00:00Z";
+  const instant = Date.parse(stamp);
+  assert.equal(formatDirtyElapsed(stamp, instant), "Dirty for <1m");
+  assert.equal(formatDirtyElapsed(stamp, instant + 5_100_000), "Dirty for 1h 25m");
+  assert.equal(formatRelativeAge(stamp, instant), "just now");
+  assert.equal(formatRelativeAge(stamp, instant + 60_000), "1m ago");
+  assert.equal(isPreferenceCurrent(stamp, instant - 1), true);
+  assert.equal(isPreferenceCurrent(stamp, instant), false);
+  assert.equal(isPreferenceCurrent(null, instant), true);
+});

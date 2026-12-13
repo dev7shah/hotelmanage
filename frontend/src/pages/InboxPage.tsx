@@ -6,6 +6,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { RequestReviewCard } from "@/features/inbox/RequestReviewCard";
 import { ApiError, fetchGuestRequests } from "@/lib/api";
+import { useClock } from "@/lib/use-clock";
 import { cn } from "@/lib/utils";
 
 type InboxFilter = "attention" | "processed" | "resolved" | "all";
@@ -19,6 +20,7 @@ const FILTER_TABS: { key: InboxFilter; label: string }[] = [
 
 export function InboxPage() {
   const [filter, setFilter] = useState<InboxFilter>("attention");
+  const now = useClock();
 
   const requestsQuery = useQuery({
     queryKey: ["guest-requests", filter],
@@ -119,6 +121,7 @@ export function InboxPage() {
               <RequestReviewCard
                 key={`${req.id}-${req.status}-${req.processed_at ?? "pending"}`}
                 request={req}
+                now={now}
               />
             ))}
           </div>

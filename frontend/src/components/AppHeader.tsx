@@ -7,10 +7,11 @@ import { cn } from "@/lib/utils";
 
 interface AppHeaderProps {
   rightActions?: ReactNode;
+  statusBar?: ReactNode;
   subBar?: ReactNode;
 }
 
-export function AppHeader({ rightActions, subBar }: AppHeaderProps) {
+export function AppHeader({ rightActions, statusBar, subBar }: AppHeaderProps) {
   const attentionQuery = useQuery({
     queryKey: ["guest-requests", "attention"],
     queryFn: () => fetchGuestRequests("attention"),
@@ -34,7 +35,7 @@ export function AppHeader({ rightActions, subBar }: AppHeaderProps) {
 
           <nav className="flex items-center gap-1" aria-label="Primary navigation">
             <NavLink
-              to="/"
+              to="/staff"
               end
               className={({ isActive }) =>
                 cn(
@@ -48,7 +49,7 @@ export function AppHeader({ rightActions, subBar }: AppHeaderProps) {
               Board
             </NavLink>
             <NavLink
-              to="/inbox"
+              to="/staff/inbox"
               className={({ isActive }) =>
                 cn(
                   "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3",
@@ -65,25 +66,22 @@ export function AppHeader({ rightActions, subBar }: AppHeaderProps) {
                 </span>
               ) : null}
             </NavLink>
-            <NavLink
-              to="/guest"
-              className={({ isActive }) =>
-                cn(
-                  "inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3",
-                  isActive
-                    ? "bg-[#18181B] text-white"
-                    : "text-zinc-600 hover:bg-[#F3F1ED] hover:text-zinc-900",
-                )
-              }
-            >
-              Guest
-            </NavLink>
           </nav>
         </div>
 
-        {rightActions ? <div className="flex shrink-0 items-center gap-2">{rightActions}</div> : null}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <NavLink
+            to="/demo"
+            className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-zinc-600 hover:bg-[#F3F1ED] sm:px-3"
+            aria-label="Demo entry"
+          >
+            Demo
+          </NavLink>
+          {rightActions}
+        </div>
       </div>
 
+      {statusBar}
       {subBar}
     </header>
   );

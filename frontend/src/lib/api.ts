@@ -2,14 +2,16 @@ import type {
   Cleaner,
   DemoResetResponse,
   GuestRequest,
-  GuestRequestCreatePayload,
+  GuestPortal,
+  GuestReceipt,
   GuestRequestResolvePayload,
+  PortalRequestPayload,
   RoomDetail,
-  RoomStatus,
   RoomSummary,
   Task,
   TaskCompleteResponse,
 } from "@/types/api";
+import type { ClockAnchor } from "@/lib/hotel-time";
 
 const API_BASE = (
   import.meta.env.VITE_API_URL?.trim() || (import.meta.env.DEV ? "http://127.0.0.1:8000" : "")
@@ -27,7 +29,7 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit): Promise<{ data: T; headers: Headers }> {
   if (!API_BASE) {
     throw new ApiError(503, "API_NOT_CONFIGURED", "The dashboard API URL is not configured.");
   }
@@ -57,7 +59,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       throw new ApiError(res.status, code, detail);
     }
 
-    return (await res.json()) as T;
+    return { data: (await res.json()) as T, headers: res.headers };
   } catch (err) {
     if (err instanceof ApiError) throw err;
     if (err instanceof DOMException && err.name === "AbortError") {
@@ -73,9 +75,24 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
-export function fetchRooms(status?: RoomStatus): Promise<RoomSummary[]> {
-  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
-  return requestJson<RoomSummary[]>(`/api/v1/rooms${qs}`);
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await request<T>(path, init)).data;
+}
+
+export async function fetchBoard() {
+  const { data: rooms, headers } = await request<RoomSummary[]>("/api/v1/rooms");
+  const serverTime = Date.parse(headers.get("X-Server-Time") ?? "");
+  const clock: ClockAnchor | null = Number.isFinite(serverTime)
+    ? { serverTime, receivedAt: Date.now() }
+    : null;
+  const snapshotTime = Date.parse(headers.get("X-Board-Snapshot-Time") ?? "");
+
+  return {
+    rooms,
+    clock,
+    snapshotTime: Number.isFinite(snapshotTime) ? snapshotTime : clock?.serverTime,
+    hotelTimezone: headers.get("X-Hotel-Timezone"),
+  };
 }
 
 export function fetchRoomDetail(roomId: number): Promise<RoomDetail> {
@@ -114,13 +131,21 @@ export function fetchGuestRequests(statusFilter?: string): Promise<GuestRequest[
   return requestJson<GuestRequest[]>(`/api/v1/guest-requests${qs}`);
 }
 
-export function fetchGuestRequest(requestId: number): Promise<GuestRequest> {
-  return requestJson<GuestRequest>(`/api/v1/guest-requests/${requestId}`);
+export function startGuestDemo(): Promise<{ token: string }> {
+  return requestJson("/api/v1/guest/demo-session", { method: "POST" });
 }
 
-export function submitGuestRequest(payload: GuestRequestCreatePayload): Promise<GuestRequest> {
-  return requestJson<GuestRequest>("/api/v1/guest-requests", {
+export async function fetchGuestPortal(token: string) {
+  const portal = await requestJson<GuestPortal>("/api/v1/guest", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return { portal, clock: { serverTime: Date.parse(portal.server_time), receivedAt: Date.now() } };
+}
+
+export function submitPortalRequest(token: string, payload: PortalRequestPayload): Promise<GuestReceipt> {
+  return requestJson<GuestReceipt>(`/api/v1/guest/requests/${payload.kind}`, {
     method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify(payload),
   });
 }

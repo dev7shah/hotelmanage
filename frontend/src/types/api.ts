@@ -134,12 +134,26 @@ export interface GuestRequest {
   notes: GuestNote[];
 }
 
-export interface GuestRequestCreatePayload {
-  room_id: number;
-  stay_id?: string;
+export type QuickAction = "towels" | "pillows" | "blankets" | "toiletries" | "clean_room" | "skip_cleaning";
+export type GuestRequestDraft =
+  | { kind: "quick"; action: QuickAction; quantity?: number }
+  | { kind: "message"; message: string };
+export type PortalRequestPayload = GuestRequestDraft & { request_id: string };
+
+export interface GuestReceipt {
+  id: number;
   message: string;
-  channel?: "web";
-  external_message_id?: string;
+  created_at: string;
+  processing: "received" | "reviewing" | "recorded";
+  fulfillment: "waiting" | "queued" | "in_progress" | "completed" | "preference_saved" | "closed";
+}
+
+export interface GuestPortal {
+  room_number: string;
+  demo: boolean;
+  hotel_timezone: string;
+  server_time: string;
+  requests: GuestReceipt[];
 }
 
 export interface ResolveTaskInput {

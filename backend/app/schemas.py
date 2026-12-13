@@ -208,6 +208,7 @@ class GuestRequestOut(BaseModel):
     is_current_stay: bool
     processing_state: ProcessingState
     channel: str
+    action_code: str | None = None
     external_message_id: str | None
     original_message: str
     status: GuestRequestStatus

@@ -2,11 +2,13 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+from fastapi import Response
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import seed
+from app.api import rooms as rooms_api
 from app.models import Room
 from app.services import rooms
 
@@ -35,6 +37,7 @@ def test_room_priority_and_stable_order(
     client: TestClient, db_session: Session, monkeypatch
 ) -> None:
     monkeypatch.setattr(rooms, "datetime", FrozenClock)
+    monkeypatch.setattr(rooms_api, "datetime", FrozenClock)
     monkeypatch.setattr(rooms, "get_settings", lambda: SimpleNamespace(hotel_tz=HOTEL))
     by_number = {room.number: room for room in db_session.scalars(select(Room))}
     by_number["102"].next_arrival_at = datetime(2026, 11, 2, 5, tzinfo=UTC)
@@ -59,6 +62,7 @@ def test_room_priority_and_stable_order(
 
 def test_reset_reseeds_arrivals_for_current_hotel_day(client: TestClient, monkeypatch) -> None:
     monkeypatch.setattr(rooms, "datetime", FrozenClock)
+    monkeypatch.setattr(rooms_api, "datetime", FrozenClock)
     monkeypatch.setattr(seed, "datetime", FrozenClock)
     settings = SimpleNamespace(hotel_tz=HOTEL, hotel_timezone=HOTEL.key)
     monkeypatch.setattr(rooms, "get_settings", lambda: settings)
@@ -67,3 +71,37 @@ def test_reset_reseeds_arrivals_for_current_hotel_day(client: TestClient, monkey
     board = {room["number"]: room for room in client.get("/api/v1/rooms").json()}
     assert board["102"]["arrival_label"] == "Arriving today at 15:00"
     assert board["107"]["arrival_label"] == "Tomorrow at 15:00"
+
+
+def test_room_list_clock_metadata_matches_snapshot_used_for_priority(monkeypatch) -> None:
+    class MidnightClock(datetime):
+        reading = iter(
+            [datetime(2026, 11, 2, 4, 59, 59, tzinfo=UTC), datetime(2026, 11, 2, 5, tzinfo=UTC)]
+        )
+
+        @classmethod
+        def now(cls, tz=None):
+            return next(cls.reading).astimezone(tz)
+
+    monkeypatch.setattr(rooms_api, "datetime", MidnightClock)
+    settings = SimpleNamespace(hotel_timezone=HOTEL.key)
+    monkeypatch.setattr(rooms_api, "get_settings", lambda: settings)
+    response = Response()
+
+    with Session() as session:
+
+        def list_rooms(db, *, status, now_utc):
+            assert db is session
+            assert status is None
+            assert now_utc.astimezone(HOTEL).day == 1
+            return []
+
+        monkeypatch.setattr(rooms, "list_rooms", list_rooms)
+        assert rooms_api.get_rooms(response, session) == []
+
+    assert response.headers["x-hotel-timezone"] == HOTEL.key
+    snapshot = datetime.fromisoformat(response.headers["x-board-snapshot-time"])
+    server = datetime.fromisoformat(response.headers["x-server-time"])
+    assert snapshot.astimezone(HOTEL).day == 1
+    assert server.astimezone(HOTEL).day == 2
+    assert response.headers["cache-control"] == "no-store"

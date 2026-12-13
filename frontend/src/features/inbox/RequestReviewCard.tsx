@@ -13,7 +13,7 @@ import { useState } from "react";
 import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ApiError, resolveGuestRequest } from "@/lib/api";
-import { formatRelativeAge } from "@/lib/utils";
+import { formatRelativeAge } from "@/lib/hotel-time";
 import type {
   GuestNoteType,
   GuestRequest,
@@ -24,9 +24,10 @@ import type {
 
 interface RequestReviewCardProps {
   request: GuestRequest;
+  now: number;
 }
 
-export function RequestReviewCard({ request }: RequestReviewCardProps) {
+export function RequestReviewCard({ request, now }: RequestReviewCardProps) {
   const queryClient = useQueryClient();
   const [tasks, setTasks] = useState<ResolveTaskInput[]>(() =>
     (request.extracted_payload?.tasks ?? []).map((t) => ({
@@ -131,6 +132,8 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
           <span className="text-xs text-zinc-500">{request.room_type}</span>
           <StatusPill request={request} />
           {request.channel === "demo" ? <Tag tone="slate">Demo example</Tag> : null}
+          {request.channel === "in_room" ? <Tag tone="slate">In-room portal</Tag> : null}
+          {request.channel === "whatsapp" ? <Tag tone="slate">WhatsApp</Tag> : null}
           {request.status === "processed" && request.tasks.length > 0 ? (
             <Tag tone="slate">
               {completedCount}/{request.tasks.length} tasks done
@@ -139,7 +142,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
         </div>
         <span className="inline-flex items-center gap-1 tabular-nums text-xs text-zinc-500">
           <Clock className="h-3 w-3" />
-          {formatRelativeAge(request.created_at)}
+          <time dateTime={request.created_at}>{formatRelativeAge(request.created_at, now)}</time>
         </span>
       </div>
 

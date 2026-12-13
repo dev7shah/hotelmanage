@@ -3,6 +3,7 @@ from functools import lru_cache
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+from pydantic import AwareDatetime, BaseModel, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +16,11 @@ def normalize_postgres_url(url: str) -> str:
     return url
 
 
+class WhatsAppStayBinding(BaseModel):
+    stay_id: str
+    verified_at: AwareDatetime
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -24,6 +30,17 @@ class Settings(BaseSettings):
     )
     hotel_timezone: str = "America/New_York"
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    guest_session_secret: str = ""
+    guest_demo_enabled: bool = False
+    guest_demo_room: str = "101"
+    legacy_web_requests_enabled: bool = False
+    whatsapp_enabled: bool = False
+    whatsapp_app_secret: SecretStr = SecretStr("")
+    whatsapp_verify_token: SecretStr = SecretStr("")
+    whatsapp_access_token: SecretStr = SecretStr("")
+    whatsapp_phone_number_id: str = ""
+    whatsapp_graph_version: str = ""
+    whatsapp_stay_bindings: dict[str, WhatsAppStayBinding] = {}
 
     ai_provider: Literal["gemini", "groq"] = "gemini"
     gemini_api_key: str = ""

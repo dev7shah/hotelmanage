@@ -8,6 +8,7 @@ from app.ai.extractor import ExtractorProtocol
 from app.api.deps import get_extractor, get_rate_limiter
 from app.config import Settings, get_settings
 from app.database import get_db
+from app.errors import AppError
 from app.rate_limit import RequestRateLimiter
 from app.schemas import GuestRequestCreateIn, GuestRequestOut, GuestRequestResolveIn
 from app.services import requests as request_service
@@ -64,6 +65,8 @@ def submit_guest_request(
     rate_limiter: Annotated[RequestRateLimiter, Depends(get_rate_limiter)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> GuestRequestOut:
+    if not settings.legacy_web_requests_enabled:
+        raise AppError(404, "WEB_REQUESTS_DISABLED", "Use the room guest portal to send a request.")
     result, created = request_service.submit_guest_request(
         db=db,
         payload=payload,

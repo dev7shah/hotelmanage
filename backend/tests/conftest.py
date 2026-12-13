@@ -52,7 +52,9 @@ def db_session(migrated_test_db: None) -> Generator[Session, None, None]:
 
 
 @pytest.fixture
-def client(db_session: Session) -> Generator[TestClient, None, None]:
+def client(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> Generator[TestClient, None, None]:
     def _override_get_db() -> Generator[Session, None, None]:
         with TestSessionLocal() as session:
             yield session
@@ -62,6 +64,7 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
             raise ExtractionProviderError("External AI is disabled in integration tests")
 
     previous = app.dependency_overrides.copy()
+    monkeypatch.setattr(settings, "legacy_web_requests_enabled", True)
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[get_extractor] = OfflineExtractor
     try:

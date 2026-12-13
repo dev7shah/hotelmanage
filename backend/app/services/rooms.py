@@ -90,12 +90,16 @@ def _arrival_label(arrival: datetime, today: datetime) -> str | None:
 
 
 def _hydrate_rooms(
-    db: Session, rooms: list[Room], include_details: bool = False
+    db: Session,
+    rooms: list[Room],
+    include_details: bool = False,
+    *,
+    now_utc: datetime | None = None,
 ) -> list[RoomSummaryOut] | list[RoomDetailOut]:
     if not rooms:
         return []
 
-    now_utc = datetime.now(UTC)
+    now_utc = now_utc or datetime.now(UTC)
     hotel_tz: ZoneInfo = get_settings().hotel_tz
     hotel_now = now_utc.astimezone(hotel_tz)
     room_ids = [r.id for r in rooms]
@@ -209,12 +213,14 @@ def _hydrate_rooms(
     return results
 
 
-def list_rooms(db: Session, status: RoomStatus | None = None) -> list[RoomSummaryOut]:
+def list_rooms(
+    db: Session, status: RoomStatus | None = None, *, now_utc: datetime | None = None
+) -> list[RoomSummaryOut]:
     with db.begin():
         query = select(Room)
         if status is not None:
             query = query.where(Room.status == status)
-        rooms = _hydrate_rooms(db, list(db.scalars(query).all()))
+        rooms = _hydrate_rooms(db, list(db.scalars(query).all()), now_utc=now_utc)
         last = datetime.max.replace(tzinfo=UTC)
         return sorted(
             rooms,

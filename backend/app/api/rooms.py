@@ -1,8 +1,10 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.models import RoomStatus
 from app.schemas import RoomCheckoutIn, RoomDetailOut, RoomSummaryOut
@@ -13,10 +15,17 @@ router = APIRouter(prefix="/api/v1/rooms", tags=["rooms"])
 
 @router.get("", response_model=list[RoomSummaryOut])
 def get_rooms(
+    response: Response,
     db: Annotated[Session, Depends(get_db)],
     status: Annotated[RoomStatus | None, Query()] = None,
 ) -> list[RoomSummaryOut]:
-    return room_service.list_rooms(db, status=status)
+    snapshot_time = datetime.now(UTC)
+    rooms = room_service.list_rooms(db, status=status, now_utc=snapshot_time)
+    response.headers["X-Hotel-Timezone"] = get_settings().hotel_timezone
+    response.headers["X-Server-Time"] = datetime.now(UTC).isoformat()
+    response.headers["X-Board-Snapshot-Time"] = snapshot_time.isoformat()
+    response.headers["Cache-Control"] = "no-store"
+    return rooms
 
 
 @router.get("/{room_id}", response_model=RoomDetailOut)

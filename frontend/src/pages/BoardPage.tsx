@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, Clock, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { AppHeader } from "@/components/AppHeader";
@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { DemoResetDialog } from "@/features/demo/DemoResetDialog";
 import { RoomCard } from "@/features/rooms/RoomCard";
 import { RoomDetailSheet } from "@/features/rooms/RoomDetailSheet";
-import { ApiError, fetchCleaners, fetchRooms } from "@/lib/api";
+import { ApiError, fetchBoard, fetchCleaners } from "@/lib/api";
+import { createHotelFormatters, formatRelativeAge } from "@/lib/hotel-time";
+import { useClock } from "@/lib/use-clock";
 import { cn } from "@/lib/utils";
 import type { RoomStatus, RoomSummary } from "@/types/api";
 
@@ -23,6 +25,7 @@ const STATUS_LABELS: Record<RoomStatus, string> = {
 type MobileTab = "all" | RoomStatus;
 
 export function BoardPage() {
+  const queryClient = useQueryClient();
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>("all");
   const [cleanerFilter, setCleanerFilter] = useState<string>("all");
@@ -30,9 +33,29 @@ export function BoardPage() {
 
   const roomsQuery = useQuery({
     queryKey: ["rooms"],
-    queryFn: () => fetchRooms(),
+    queryFn: fetchBoard,
     refetchInterval: 30_000,
   });
+
+  const board = roomsQuery.data;
+  const hotelTimezone = board?.hotelTimezone;
+  const now = useClock(board?.clock);
+  const hotelFormatters = useMemo(
+    () => hotelTimezone ? createHotelFormatters(hotelTimezone) : null,
+    [hotelTimezone],
+  );
+  const hotelDay = hotelFormatters?.day.format(now);
+  const snapshotDay = board?.snapshotTime !== undefined
+    ? hotelFormatters?.day.format(board.snapshotTime)
+    : undefined;
+
+  useEffect(() => {
+    if (hotelDay && snapshotDay && hotelDay !== snapshotDay) {
+      // The API owns room ordering and refreshes the snapshot for the new hotel day.
+      void queryClient.invalidateQueries({ queryKey: ["rooms"] });
+      void queryClient.invalidateQueries({ queryKey: ["room"] });
+    }
+  }, [hotelDay, snapshotDay, queryClient]);
 
   useEffect(() => {
     if (!roomsQuery.isPending) {
@@ -49,7 +72,7 @@ export function BoardPage() {
     staleTime: 60_000,
   });
 
-  const rooms = roomsQuery.data ?? [];
+  const rooms = board?.rooms ?? [];
   const cleaners = cleanersQuery.data ?? [];
 
   const filteredRooms = useMemo(() => {
@@ -82,6 +105,10 @@ export function BoardPage() {
     [rooms, selectedRoomId],
   );
 
+  const lastSynced = roomsQuery.dataUpdatedAt
+    ? `Last synced ${formatRelativeAge(board?.clock?.serverTime ?? roomsQuery.dataUpdatedAt, now)}`
+    : "Awaiting first sync";
+
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#FAF9F7]">
       <AppHeader
@@ -99,6 +126,28 @@ export function BoardPage() {
             />
             <span className="hidden sm:inline">Refresh</span>
           </Button>
+        }
+        statusBar={
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 pb-2 text-xs sm:px-6">
+            {hotelFormatters ? (
+              <div className="flex items-center gap-1.5 text-zinc-600" title={hotelTimezone ?? undefined}>
+                <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Hotel</span>
+                <time dateTime={new Date(now).toISOString()} className="font-semibold tabular-nums text-zinc-900">
+                  {hotelFormatters.time.format(now)}
+                </time>
+                <span>{hotelFormatters.date.format(now)}</span>
+              </div>
+            ) : (
+              <span className="text-zinc-500">
+                {roomsQuery.isPending ? "Loading hotel time" : "Hotel time unavailable"}
+              </span>
+            )}
+            <div className="flex flex-wrap items-center gap-x-1.5 text-zinc-500">
+              {roomsQuery.isError ? <span className="font-medium text-red-800">Sync failed</span> : null}
+              <span>{lastSynced}</span>
+            </div>
+          </div>
         }
         subBar={
           <div className="border-t border-[#EFECE6] bg-white px-3 py-2 lg:hidden">
@@ -176,7 +225,7 @@ export function BoardPage() {
         </div>
 
         {/* Error state */}
-        {roomsQuery.isError ? (
+        {roomsQuery.isError && !board ? (
           <div
             role="alert"
             className="mx-auto max-w-lg rounded-2xl border border-red-200 bg-white p-6 text-center"
@@ -249,6 +298,7 @@ export function BoardPage() {
                 key={status}
                 status={status}
                 rooms={grouped[status]}
+                now={now}
                 onSelect={(r) => setSelectedRoomId(r.id)}
                 className={mobileTab !== "all" && mobileTab !== status ? "hidden lg:block" : undefined}
               />
@@ -260,6 +310,7 @@ export function BoardPage() {
       <RoomDetailSheet
         room={selectedRoom}
         cleaners={cleaners}
+        now={now}
         open={selectedRoom !== null}
         onOpenChange={(open) => {
           if (!open) setSelectedRoomId(null);
@@ -272,11 +323,13 @@ export function BoardPage() {
 function StatusColumn({
   status,
   rooms,
+  now,
   onSelect,
   className,
 }: {
   status: RoomStatus;
   rooms: RoomSummary[];
+  now: number;
   onSelect: (room: RoomSummary) => void;
   className?: string;
 }) {
@@ -302,7 +355,7 @@ function StatusColumn({
       ) : (
         <div className="space-y-2.5">
           {rooms.map((room) => (
-            <RoomCard key={room.id} room={room} onSelect={onSelect} />
+            <RoomCard key={room.id} room={room} now={now} onSelect={onSelect} />
           ))}
         </div>
       )}
