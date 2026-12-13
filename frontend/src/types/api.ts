@@ -6,9 +6,20 @@ export type TaskType =
   | "amenity_delivery"
   | "other_housekeeping";
 
+export type ServiceTaskType = Exclude<TaskType, "turnover_cleaning">;
+
 export type TaskStatus = "pending" | "completed" | "cancelled";
 
 export type GuestNoteType = "skip_cleaning" | "preference" | "general";
+
+export type GuestRequestStatus = "received" | "processed" | "needs_review" | "resolved";
+
+export type ProcessingState =
+  | "processing"
+  | "interrupted"
+  | "needs_review"
+  | "processed"
+  | "resolved";
 
 export interface Cleaner {
   id: number;
@@ -41,6 +52,15 @@ export interface GuestNote {
   created_at: string;
 }
 
+export interface RoomGuestRequest {
+  id: number;
+  stay_id: string;
+  original_message: string;
+  status: GuestRequestStatus;
+  review_reason: string | null;
+  created_at: string;
+}
+
 export interface RoomSummary {
   id: number;
   number: string;
@@ -59,10 +79,81 @@ export interface RoomSummary {
 
 export interface RoomDetail extends RoomSummary {
   tasks: Task[];
+  guest_requests?: RoomGuestRequest[];
 }
 
 export interface TaskCompleteResponse {
   task: Task;
   room_status: RoomStatus;
   room_number: string;
+}
+
+export interface ExtractedTaskPayload {
+  type: ServiceTaskType;
+  description: string;
+  quantity: number | null;
+  source_excerpt?: string;
+}
+
+export interface ExtractedNotePayload {
+  type: GuestNoteType;
+  content: string;
+  duration: "today" | "stay" | null;
+  source_excerpt?: string;
+}
+
+export interface ExtractedPayload {
+  tasks?: ExtractedTaskPayload[];
+  notes?: ExtractedNotePayload[];
+  needs_review?: boolean;
+  review_reason?: string | null;
+}
+
+export interface GuestRequest {
+  id: number;
+  room_id: number;
+  room_number: string;
+  room_type: string;
+  stay_id: string;
+  is_current_stay: boolean;
+  processing_state: ProcessingState;
+  channel: string;
+  external_message_id: string | null;
+  original_message: string;
+  status: GuestRequestStatus;
+  review_reason: string | null;
+  extracted_payload: ExtractedPayload | null;
+  failure_reason: string | null;
+  resolution_note: string | null;
+  created_at: string;
+  processed_at: string | null;
+  reviewed_at: string | null;
+  tasks: Task[];
+  notes: GuestNote[];
+}
+
+export interface GuestRequestCreatePayload {
+  room_id: number;
+  message: string;
+  channel?: "web";
+  external_message_id?: string;
+}
+
+export interface ResolveTaskInput {
+  type: ServiceTaskType;
+  description: string;
+  quantity: number | null;
+}
+
+export interface ResolveNoteInput {
+  type: GuestNoteType;
+  content: string;
+  duration: "today" | "stay" | null;
+}
+
+export interface GuestRequestResolvePayload {
+  action: "approve" | "dismiss";
+  tasks?: ResolveTaskInput[];
+  notes?: ResolveNoteInput[];
+  resolution_note?: string | null;
 }

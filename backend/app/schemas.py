@@ -1,9 +1,10 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models import GuestNoteType, RoomStatus, TaskStatus, TaskType
+from app.ai.extractor import ExtractedTaskType
+from app.models import GuestNoteType, GuestRequestStatus, RoomStatus, TaskStatus, TaskType
 
 
 class ErrorResponse(BaseModel):
@@ -67,8 +68,20 @@ class RoomSummaryOut(BaseModel):
     unresolved_request_count: int
 
 
+class RoomGuestRequestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    stay_id: str
+    original_message: str
+    status: GuestRequestStatus
+    review_reason: str | None
+    created_at: datetime
+
+
 class RoomDetailOut(RoomSummaryOut):
     tasks: list[TaskOut]
+    guest_requests: list[RoomGuestRequestOut]
 
 
 class TaskAssignIn(BaseModel):
@@ -79,3 +92,101 @@ class TaskCompleteOut(BaseModel):
     task: TaskOut
     room_status: RoomStatus
     room_number: str
+
+
+class GuestRequestCreateIn(BaseModel):
+    room_id: int
+    message: str = Field(min_length=1, max_length=1000)
+    channel: Literal["web"] = "web"
+    external_message_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @field_validator("message")
+    @classmethod
+    def strip_non_empty_message(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Message cannot be empty.")
+        return cleaned
+
+    @field_validator("external_message_id")
+    @classmethod
+    def strip_external_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("external_message_id cannot be blank.")
+        return cleaned
+
+
+class ResolveTaskIn(BaseModel):
+    type: ExtractedTaskType
+    description: str = Field(min_length=1, max_length=255)
+    quantity: int | None = Field(default=None, ge=1, le=50)
+
+    @field_validator("description")
+    @classmethod
+    def strip_description(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Task description cannot be blank.")
+        return cleaned
+
+
+class ResolveNoteIn(BaseModel):
+    type: GuestNoteType
+    content: str = Field(min_length=1, max_length=500)
+    duration: Literal["today", "stay"] | None = None
+
+    @field_validator("content")
+    @classmethod
+    def strip_content(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Note content cannot be blank.")
+        return cleaned
+
+
+class GuestRequestResolveIn(BaseModel):
+    action: Literal["approve", "dismiss"]
+    tasks: list[ResolveTaskIn] = Field(default_factory=list)
+    notes: list[ResolveNoteIn] = Field(default_factory=list)
+    resolution_note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_approve_has_items(self) -> "GuestRequestResolveIn":
+        if self.action == "approve" and not self.tasks and not self.notes:
+            raise ValueError("Approving a request requires at least one task or note.")
+        return self
+
+
+ProcessingState = Literal[
+    "processing",
+    "interrupted",
+    "needs_review",
+    "processed",
+    "resolved",
+]
+
+
+class GuestRequestOut(BaseModel):
+    id: int
+    room_id: int
+    room_number: str
+    room_type: str
+    stay_id: str
+    is_current_stay: bool
+    processing_state: ProcessingState
+    channel: str
+    external_message_id: str | None
+    original_message: str
+    status: GuestRequestStatus
+    review_reason: str | None
+    extracted_payload: dict | None
+    failure_reason: str | None
+    resolution_note: str | None
+    created_at: datetime
+    processed_at: datetime | None
+    reviewed_at: datetime | None
+    tasks: list[TaskOut]
+    notes: list[GuestNoteOut]

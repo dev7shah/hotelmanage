@@ -1,0 +1,74 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from sqlalchemy.orm import Session
+
+from app.ai.extractor import ExtractorProtocol
+from app.api.deps import get_extractor, get_rate_limiter
+from app.config import Settings, get_settings
+from app.database import get_db
+from app.rate_limit import RequestRateLimiter
+from app.schemas import GuestRequestCreateIn, GuestRequestOut, GuestRequestResolveIn
+from app.services import requests as request_service
+
+router = APIRouter(prefix="/api/v1/guest-requests", tags=["guest-requests"])
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+@router.post("", response_model=GuestRequestOut, status_code=status.HTTP_201_CREATED)
+def submit_guest_request(
+    payload: GuestRequestCreateIn,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    extractor: Annotated[ExtractorProtocol, Depends(get_extractor)],
+    rate_limiter: Annotated[RequestRateLimiter, Depends(get_rate_limiter)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> GuestRequestOut:
+    result, created = request_service.submit_guest_request(
+        db=db,
+        payload=payload,
+        extractor=extractor,
+        rate_limiter=rate_limiter,
+        settings=settings,
+        client_ip=_client_ip(request),
+    )
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return result
+
+
+@router.get("", response_model=list[GuestRequestOut])
+def list_guest_requests(
+    db: Annotated[Session, Depends(get_db)],
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+) -> list[GuestRequestOut]:
+    return request_service.list_guest_requests(db, status_filter=status_filter)
+
+
+@router.get("/{request_id}", response_model=GuestRequestOut)
+def get_guest_request(
+    request_id: int,
+    db: Annotated[Session, Depends(get_db)],
+) -> GuestRequestOut:
+    return request_service.get_guest_request(db, request_id=request_id)
+
+
+@router.post("/{request_id}/resolve", response_model=GuestRequestOut)
+def resolve_guest_request(
+    request_id: int,
+    payload: GuestRequestResolveIn,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> GuestRequestOut:
+    return request_service.resolve_guest_request(
+        db=db,
+        request_id=request_id,
+        payload=payload,
+        settings=settings,
+    )

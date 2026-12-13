@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, CheckCircle2, Clock, User } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { StatusBadge, Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["rooms"] }),
       queryClient.invalidateQueries({ queryKey: ["room", targetRoomId] }),
+      queryClient.invalidateQueries({ queryKey: ["guest-requests"] }),
     ]);
   }
 
@@ -130,9 +132,11 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
             </Tag>
           ) : null}
           {currentRoom.unresolved_request_count > 0 ? (
-            <Tag tone="amber">
-              {currentRoom.unresolved_request_count} awaiting review
-            </Tag>
+            <Link to="/inbox" onClick={() => onOpenChange(false)}>
+              <Tag tone="amber">
+                {currentRoom.unresolved_request_count} awaiting review
+              </Tag>
+            </Link>
           ) : null}
         </div>
 
@@ -255,6 +259,40 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
             </div>
           )}
         </section>
+
+        {/* Recent guest requests */}
+        {(currentRoom.guest_requests?.length ?? 0) > 0 ? (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                Guest Requests
+              </h3>
+              {currentRoom.unresolved_request_count > 0 ? (
+                <Link
+                  to="/inbox"
+                  onClick={() => onOpenChange(false)}
+                  className="text-xs font-medium text-amber-800 underline underline-offset-2"
+                >
+                  Review in Inbox
+                </Link>
+              ) : null}
+            </div>
+            <div className="space-y-1.5">
+              {currentRoom.guest_requests!.slice(0, 3).map((req) => (
+                <div
+                  key={req.id}
+                  className="rounded-lg border border-[#EFECE6] bg-[#FAF9F7] px-3 py-2 text-xs"
+                >
+                  <p className="text-zinc-800">“{req.original_message}”</p>
+                  <p className="mt-1 flex items-center justify-between text-[11px] text-zinc-500">
+                    <span className="capitalize">{req.status.replace("_", " ")}</span>
+                    <span>{formatRelativeAge(req.created_at)}</span>
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         {/* Recent completed/cancelled tasks */}
         {pastTasks.length > 0 ? (

@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import cleaners, health, rooms, tasks
+from app.api import cleaners, health, requests, rooms, tasks
 from app.config import get_settings
 from app.errors import AppError
 
@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     app.include_router(rooms.router)
     app.include_router(cleaners.router)
     app.include_router(tasks.router)
+    app.include_router(requests.router)
 
     return app
 

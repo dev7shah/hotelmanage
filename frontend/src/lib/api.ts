@@ -1,5 +1,8 @@
 import type {
   Cleaner,
+  GuestRequest,
+  GuestRequestCreatePayload,
+  GuestRequestResolvePayload,
   RoomDetail,
   RoomStatus,
   RoomSummary,
@@ -23,7 +26,7 @@ export class ApiError extends Error {
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 15000);
+  const timeout = window.setTimeout(() => controller.abort(), 20000);
 
   try {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -93,5 +96,34 @@ export function assignTaskCleaner(taskId: number, cleanerId: number | null): Pro
 export function completeTask(taskId: number): Promise<TaskCompleteResponse> {
   return requestJson<TaskCompleteResponse>(`/api/v1/tasks/${taskId}/complete`, {
     method: "POST",
+  });
+}
+
+export function fetchGuestRequests(statusFilter?: string): Promise<GuestRequest[]> {
+  const qs =
+    statusFilter && statusFilter !== "all"
+      ? `?status=${encodeURIComponent(statusFilter)}`
+      : "";
+  return requestJson<GuestRequest[]>(`/api/v1/guest-requests${qs}`);
+}
+
+export function fetchGuestRequest(requestId: number): Promise<GuestRequest> {
+  return requestJson<GuestRequest>(`/api/v1/guest-requests/${requestId}`);
+}
+
+export function submitGuestRequest(payload: GuestRequestCreatePayload): Promise<GuestRequest> {
+  return requestJson<GuestRequest>("/api/v1/guest-requests", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function resolveGuestRequest(
+  requestId: number,
+  payload: GuestRequestResolvePayload,
+): Promise<GuestRequest> {
+  return requestJson<GuestRequest>(`/api/v1/guest-requests/${requestId}/resolve`, {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }

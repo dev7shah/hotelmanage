@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { AppHeader } from "@/components/AppHeader";
 import { StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RoomCard } from "@/features/rooms/RoomCard";
@@ -72,21 +73,9 @@ export function BoardPage() {
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#FAF9F7]">
-      {/* Compact top navigation bar */}
-      <header className="sticky top-0 z-30 border-b border-[#E6E4DE] bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#18181B] text-xs font-semibold text-white">
-              B
-            </div>
-            <div>
-              <h1 className="text-sm font-semibold tracking-tight text-zinc-900">
-                Butler Housekeeping
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
+      <AppHeader
+        rightActions={
+          <>
             <label htmlFor="cleaner-filter" className="sr-only">
               Filter by cleaner
             </label>
@@ -117,49 +106,49 @@ export function BoardPage() {
               />
               <span className="hidden sm:inline">Refresh</span>
             </Button>
-          </div>
-        </div>
-
-        {/* Mobile status tabs (< lg) */}
-        <div className="border-t border-[#EFECE6] bg-white px-3 py-2 lg:hidden">
-          <div className="flex items-center gap-1.5" role="tablist" aria-label="Room statuses">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === "all"}
-              onClick={() => setMobileTab("all")}
-              className={cn(
-                "min-h-10 shrink-0 rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors",
-                mobileTab === "all"
-                  ? "bg-[#18181B] text-white"
-                  : "bg-[#F3F1ED] text-zinc-700 hover:bg-[#E7E4DD]",
-              )}
-            >
-              All ({filteredRooms.length})
-            </button>
-            {STATUS_ORDER.map((status) => (
+          </>
+        }
+        subBar={
+          <div className="border-t border-[#EFECE6] bg-white px-3 py-2 lg:hidden">
+            <div className="flex items-center gap-1.5" role="tablist" aria-label="Room statuses">
               <button
-                key={status}
                 type="button"
                 role="tab"
-                aria-selected={mobileTab === status}
-                onClick={() => setMobileTab(status)}
+                aria-selected={mobileTab === "all"}
+                onClick={() => setMobileTab("all")}
                 className={cn(
-                  "flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap tabular-nums transition-colors",
-                  mobileTab === status
+                  "min-h-10 shrink-0 rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors",
+                  mobileTab === "all"
                     ? "bg-[#18181B] text-white"
                     : "bg-[#F3F1ED] text-zinc-700 hover:bg-[#E7E4DD]",
                 )}
               >
-                <StatusDot status={status} />
-                <span>
-                  {STATUS_LABELS[status]} ({grouped[status].length})
-                </span>
+                All ({filteredRooms.length})
               </button>
-            ))}
+              {STATUS_ORDER.map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileTab === status}
+                  onClick={() => setMobileTab(status)}
+                  className={cn(
+                    "flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap tabular-nums transition-colors",
+                    mobileTab === status
+                      ? "bg-[#18181B] text-white"
+                      : "bg-[#F3F1ED] text-zinc-700 hover:bg-[#E7E4DD]",
+                  )}
+                >
+                  <StatusDot status={status} />
+                  <span>
+                    {STATUS_LABELS[status]} ({grouped[status].length})
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      </header>
+        }
+      />
 
       <main className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:py-6">
         {/* Error state */}

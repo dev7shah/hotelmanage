@@ -1,6 +1,6 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -21,6 +21,7 @@ from app.schemas import (
     CleanerOut,
     GuestNoteOut,
     RoomDetailOut,
+    RoomGuestRequestOut,
     RoomSummaryOut,
     TaskOut,
 )
@@ -43,7 +44,7 @@ def task_to_schema(task: Task) -> TaskOut:
     )
 
 
-def _note_to_schema(note: GuestNote) -> GuestNoteOut:
+def note_to_schema(note: GuestNote) -> GuestNoteOut:
     return GuestNoteOut(
         id=note.id,
         room_id=note.room_id,
@@ -56,6 +57,17 @@ def _note_to_schema(note: GuestNote) -> GuestNoteOut:
     )
 
 
+def _request_to_room_schema(req: GuestRequest) -> RoomGuestRequestOut:
+    return RoomGuestRequestOut(
+        id=req.id,
+        stay_id=req.stay_id,
+        original_message=req.original_message,
+        status=GuestRequestStatus(req.status),
+        review_reason=req.review_reason,
+        created_at=req.created_at,
+    )
+
+
 def _is_note_active(note: GuestNote, room: Room, now_utc: datetime) -> bool:
     if room.status != RoomStatus.OCCUPIED or room.current_stay_id is None:
         return False
@@ -65,7 +77,7 @@ def _is_note_active(note: GuestNote, room: Room, now_utc: datetime) -> bool:
 
 
 def _hydrate_rooms(
-    db: Session, rooms: list[Room], include_all_tasks: bool = False
+    db: Session, rooms: list[Room], include_details: bool = False
 ) -> list[RoomSummaryOut] | list[RoomDetailOut]:
     if not rooms:
         return []
@@ -79,7 +91,7 @@ def _hydrate_rooms(
         .where(Task.room_id.in_(room_ids))
         .order_by(Task.created_at.asc(), Task.id.asc())
     )
-    if not include_all_tasks:
+    if not include_details:
         task_query = task_query.where(Task.status == TaskStatus.PENDING)
     tasks = db.scalars(task_query).all()
 
@@ -89,15 +101,32 @@ def _hydrate_rooms(
         .order_by(GuestNote.created_at.asc(), GuestNote.id.asc())
     ).all()
 
+    interrupted_cutoff = now_utc - timedelta(seconds=30)
     unresolved_rows = db.execute(
         select(GuestRequest.room_id, func.count(GuestRequest.id))
         .where(
             GuestRequest.room_id.in_(room_ids),
-            GuestRequest.status.in_([GuestRequestStatus.NEEDS_REVIEW, GuestRequestStatus.RECEIVED]),
+            or_(
+                GuestRequest.status == GuestRequestStatus.NEEDS_REVIEW,
+                and_(
+                    GuestRequest.status == GuestRequestStatus.RECEIVED,
+                    GuestRequest.created_at <= interrupted_cutoff,
+                ),
+            ),
         )
         .group_by(GuestRequest.room_id)
     ).all()
     unresolved_by_room = {room_id: count for room_id, count in unresolved_rows}
+
+    requests_by_room: dict[int, list[GuestRequest]] = {rid: [] for rid in room_ids}
+    if include_details:
+        room_requests = db.scalars(
+            select(GuestRequest)
+            .where(GuestRequest.room_id.in_(room_ids))
+            .order_by(GuestRequest.created_at.desc(), GuestRequest.id.desc())
+        ).all()
+        for req in room_requests:
+            requests_by_room[req.room_id].append(req)
 
     tasks_by_room: dict[int, list[Task]] = {rid: [] for rid in room_ids}
     for task in tasks:
@@ -125,7 +154,7 @@ def _hydrate_rooms(
         )
 
         active_notes = [
-            _note_to_schema(n) for n in notes_by_room[room.id] if _is_note_active(n, room, now_utc)
+            note_to_schema(n) for n in notes_by_room[room.id] if _is_note_active(n, room, now_utc)
         ]
 
         base_kwargs = {
@@ -143,13 +172,17 @@ def _hydrate_rooms(
             "active_notes": active_notes,
             "unresolved_request_count": unresolved_by_room.get(room.id, 0),
         }
-        if include_all_tasks:
+        if include_details:
             ordered_all = sorted(
                 room_tasks,
                 key=lambda t: (0 if t.status == TaskStatus.PENDING else 1, -t.id),
             )
             results.append(
-                RoomDetailOut(**base_kwargs, tasks=[task_to_schema(t) for t in ordered_all])
+                RoomDetailOut(
+                    **base_kwargs,
+                    tasks=[task_to_schema(t) for t in ordered_all],
+                    guest_requests=[_request_to_room_schema(r) for r in requests_by_room[room.id]],
+                )
             )
         else:
             results.append(RoomSummaryOut(**base_kwargs))
@@ -158,23 +191,26 @@ def _hydrate_rooms(
 
 
 def list_rooms(db: Session, status: RoomStatus | None = None) -> list[RoomSummaryOut]:
-    query = select(Room).order_by(Room.number.asc())
-    if status is not None:
-        query = query.where(Room.status == status)
-    rooms = db.scalars(query).all()
-    return _hydrate_rooms(db, list(rooms), include_all_tasks=False)  # type: ignore[return-value]
+    with db.begin():
+        query = select(Room).order_by(Room.number.asc())
+        if status is not None:
+            query = query.where(Room.status == status)
+        rooms = db.scalars(query).all()
+        return _hydrate_rooms(db, list(rooms), include_details=False)  # type: ignore[return-value]
 
 
 def get_room_detail(db: Session, room_id: int) -> RoomDetailOut:
-    room = db.get(Room, room_id)
-    if room is None:
-        raise NotFoundError("ROOM_NOT_FOUND", f"Room {room_id} not found")
-    return _hydrate_rooms(db, [room], include_all_tasks=True)[0]  # type: ignore[return-value]
+    with db.begin():
+        room = db.get(Room, room_id)
+        if room is None:
+            raise NotFoundError("ROOM_NOT_FOUND", f"Room {room_id} not found")
+        return _hydrate_rooms(db, [room], include_details=True)[0]  # type: ignore[return-value]
 
 
 def list_cleaners(db: Session) -> list[CleanerOut]:
-    cleaners = db.scalars(select(Cleaner).order_by(Cleaner.name.asc())).all()
-    return [CleanerOut.model_validate(c) for c in cleaners]
+    with db.begin():
+        cleaners = db.scalars(select(Cleaner).order_by(Cleaner.name.asc())).all()
+        return [CleanerOut.model_validate(c) for c in cleaners]
 
 
 def checkout_room(db: Session, room_id: int) -> RoomSummaryOut:
@@ -225,5 +261,4 @@ def checkout_room(db: Session, room_id: int) -> RoomSummaryOut:
                 f"Room {room.number} already has an active turnover cleaning task.",
             ) from exc
 
-    refreshed = db.get(Room, room_id)
-    return _hydrate_rooms(db, [refreshed], include_all_tasks=False)[0]  # type: ignore[return-value]
+        return _hydrate_rooms(db, [room], include_details=False)[0]  # type: ignore[return-value]

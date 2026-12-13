@@ -254,7 +254,7 @@ All mutating transactions acquire row locks in one global order to guarantee zer
 
 ## 8. Security, Deployment & Evaluation
 
-- **Public Demo Hardening:** All secrets server-side; strict `ALLOWED_ORIGINS` CORS; `1..1000` char message bound; bounded `10s` LLM timeout; in-memory sliding-window rate limiter (`RATE_LIMIT_PER_MINUTE`) + daily LLM call cap (`AI_DAILY_LIMIT`) with single-process restart limitation documented in `README.md`.
+- **Public Demo Hardening:** All secrets server-side; strict `ALLOWED_ORIGINS` CORS; `1..1000` char message bound; bounded `10s` LLM timeout; in-memory sliding-window per-IP rate limiter (`RATE_LIMIT_PER_MINUTE` -> `429`, skipped on idempotent retries) + daily LLM call cap (`AI_DAILY_LIMIT`, routing excess new submissions safely to `needs_review` so messages are never dropped), with single-process restart limitations documented in `README.md`.
 - **Hosting Cold-Start UX:** Frontend detects slow initial API response (`> 3s`) or transient `502`/`503` on Render wakeup and shows a calm `"Waking housekeeping server..."` retry state rather than failing abruptly.
 - **Testing & AI Evaluation:**
   - Deterministic Pytest + HTTPX tests against **PostgreSQL** (`compose.yaml`) with mocked LLM covering all core invariants, concurrency races, stale-stay checks, and stretch booking-event edge cases.
