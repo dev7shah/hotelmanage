@@ -89,7 +89,7 @@ export function BoardPage() {
           <Button
             variant="outline"
             size="sm"
-            className="min-h-10"
+            className="min-h-11 min-w-11"
             aria-label="Refresh board"
             onClick={() => void roomsQuery.refetch()}
             disabled={roomsQuery.isFetching}
@@ -104,16 +104,15 @@ export function BoardPage() {
           <div className="border-t border-[#EFECE6] bg-white px-3 py-2 lg:hidden">
             <div
               className="flex items-center gap-1 overflow-x-auto"
-              role="tablist"
+              role="group"
               aria-label="Room statuses"
             >
               <button
                 type="button"
-                role="tab"
-                aria-selected={mobileTab === "all"}
+                aria-pressed={mobileTab === "all"}
                 onClick={() => setMobileTab("all")}
                 className={cn(
-                  "inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors",
+                  "inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors",
                   mobileTab === "all"
                     ? "bg-[#18181B] text-white"
                     : "bg-[#F3F1ED] text-zinc-700 hover:bg-[#E7E4DD]",
@@ -126,11 +125,10 @@ export function BoardPage() {
                 <button
                   key={status}
                   type="button"
-                  role="tab"
-                  aria-selected={mobileTab === status}
+                  aria-pressed={mobileTab === status}
                   onClick={() => setMobileTab(status)}
                   className={cn(
-                    "inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium whitespace-nowrap tabular-nums transition-colors",
+                    "inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium whitespace-nowrap tabular-nums transition-colors",
                     mobileTab === status
                       ? "bg-[#18181B] text-white"
                       : "bg-[#F3F1ED] text-zinc-700 hover:bg-[#E7E4DD]",
@@ -156,7 +154,7 @@ export function BoardPage() {
               id="cleaner-filter"
               value={cleanerFilter}
               onChange={(e) => setCleanerFilter(e.target.value)}
-              className="min-h-10 w-full max-w-[220px] rounded-lg border border-[#E6E4DE] bg-white px-3 text-xs font-medium text-zinc-800 focus:border-zinc-900 focus:outline-none sm:w-48"
+              className="min-h-11 w-full max-w-[220px] rounded-lg border border-[#E6E4DE] bg-white px-3 text-xs font-medium text-zinc-800 focus:border-zinc-900 focus:outline-none sm:w-48"
             >
               <option value="all">All staff</option>
               <option value="unassigned">Unassigned dirty</option>

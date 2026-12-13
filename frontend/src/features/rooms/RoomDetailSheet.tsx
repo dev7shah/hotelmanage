@@ -13,7 +13,7 @@ import {
   completeTask,
   fetchRoomDetail,
 } from "@/lib/api";
-import { formatArrivalLabel, formatRelativeAge } from "@/lib/utils";
+import { formatRelativeAge } from "@/lib/utils";
 import type { Cleaner, RoomDetail, RoomSummary, Task } from "@/types/api";
 
 interface RoomDetailSheetProps {
@@ -62,7 +62,7 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
   }
 
   const checkoutMutation = useMutation({
-    mutationFn: (id: number) => checkoutRoom(id),
+    mutationFn: ({ id, stayId }: { id: number; stayId: string }) => checkoutRoom(id, stayId),
     onSuccess: async (updated) => {
       setActionError(null);
       setActionNotice(`Room ${updated.number} checked out and marked dirty.`);
@@ -107,7 +107,7 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
     return null;
   }
 
-  const arrival = formatArrivalLabel(currentRoom.next_arrival_at);
+  const stayId = currentRoom.current_stay_id;
   const turnoverTask = currentRoom.active_turnover_task;
   const pendingServiceTasks = currentRoom.pending_tasks.filter(
     (t) => t.type !== "turnover_cleaning",
@@ -125,10 +125,10 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
         {/* Status & Arrival row */}
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={currentRoom.status} />
-          {arrival ? (
-            <Tag tone={arrival.isToday ? "amber" : "neutral"}>
+          {currentRoom.arrival_label ? (
+            <Tag tone={currentRoom.is_arriving_today ? "amber" : "neutral"}>
               <Clock className="h-3 w-3" />
-              {arrival.text}
+              {currentRoom.arrival_label}
             </Tag>
           ) : null}
           {currentRoom.unresolved_request_count > 0 ? (
@@ -189,7 +189,7 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
                   key={note.id}
                   className="rounded-xl border border-[#EDE9DF] bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-zinc-800"
                 >
-                  <p className="font-medium">{note.content}</p>
+                  <p className="[overflow-wrap:anywhere] font-medium">{note.content}</p>
                   {note.valid_until ? (
                     <p className="mt-0.5 text-xs text-zinc-500">Applies today</p>
                   ) : null}
@@ -299,7 +299,7 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
                   key={req.id}
                   className="rounded-lg border border-[#EFECE6] bg-[#FAF9F7] px-3 py-2 text-xs"
                 >
-                  <p className="text-zinc-800">“{req.original_message}”</p>
+                  <p className="[overflow-wrap:anywhere] text-zinc-800">“{req.original_message}”</p>
                   <p className="mt-1 flex items-center justify-between text-[11px] text-zinc-500">
                     <span className="capitalize">{req.status.replace("_", " ")}</span>
                     <span>{formatRelativeAge(req.created_at)}</span>
@@ -317,12 +317,12 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
               Recent History
             </h3>
             <div className="space-y-1.5">
-              {pastTasks.slice(0, 5).map((task) => (
+              {pastTasks.map((task) => (
                 <div
                   key={task.id}
                   className="flex items-center justify-between gap-2 rounded-lg border border-[#EFECE6] bg-[#FAF9F7] px-3 py-2 text-xs text-zinc-600"
                 >
-                  <span className="truncate">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
                     {task.quantity ? `${task.quantity}x ` : ""}
                     {task.description}
                   </span>
@@ -336,13 +336,13 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
 
       {/* Sticky primary action footer */}
       <div className="border-t border-[#E6E4DE] bg-[#FAF9F7] px-5 py-3.5">
-        {currentRoom.status === "occupied" ? (
+        {currentRoom.status === "occupied" && stayId ? (
           <Button
             variant="primary"
             size="lg"
             className="w-full"
             disabled={isMutating}
-            onClick={() => checkoutMutation.mutate(currentRoom.id)}
+            onClick={() => checkoutMutation.mutate({ id: currentRoom.id, stayId })}
           >
             {checkoutMutation.isPending ? "Checking out..." : "Check out guest"}
           </Button>
@@ -387,7 +387,7 @@ function ServiceTaskRow({
     <div className="space-y-2.5 rounded-xl border border-[#E6E4DE] bg-white p-3.5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-zinc-900">
+          <p className="[overflow-wrap:anywhere] text-sm font-medium text-zinc-900">
             {task.quantity ? `${task.quantity}x ` : ""}
             {task.description}
           </p>

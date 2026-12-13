@@ -179,7 +179,7 @@ stateDiagram-v2
 ```
 
 ### Consistency Model: DB Constraints vs. Transactional Logic
-All mutating transactions acquire row locks in one global order to guarantee zero deadlocks: **`rooms` → `tasks` → `guest_requests` → `guest_notes`** (`demo_reset` locks all `rooms` ordered by `id`).
+Operational mutations lock the room first, then the tasks, guest requests or notes they need. Demo reset takes an exclusive transaction-level advisory lock before locking all rooms by ID. Booking updates take the shared form of that lock before reading event IDs or locking a room. This lets updates for separate rooms proceed concurrently and keeps reset from deleting an event while it is being reconciled.
 
 | Invariant / Race Scenario | Enforcement Layer | Exact Behavior |
 | :--- | :--- | :--- |
@@ -241,14 +241,14 @@ All mutating transactions acquire row locks in one global order to guarantee zer
      - Identical `(type, room_id, occurred_at)` -> return `200 OK` (`outcome: "duplicate"`).
      - Conflicting payload for same `event_id` -> return **`409 EVENT_ID_CONFLICT`**.
   2. **Ordering & Tie-Breaking:** Under `rooms FOR UPDATE`, compare `(event.occurred_at, event.event_id)` against `(room.last_booking_event_at, room.last_booking_event_id)`:
-     - Older or equal tie -> record `processing_result = 'ignored_stale'`, leave room/tasks untouched.
+     - A lower ordering key records `processing_result = 'ignored_stale'` and leaves the room and tasks untouched. At equal timestamps, the lexicographically greater event ID wins.
      - Newer `checkin` -> set `occupied`, generate fresh `current_stay_id`, cancel any pending `turnover_cleaning` or stale stay tasks, update `last_booking_event_*`.
      - Newer `checkout`:
        - If `room.status == 'occupied'` -> run normal checkout (`dirty` + 1 turnover task), update `last_booking_event_*` (`applied`).
        - If `room.status == 'dirty'` -> update `last_booking_event_*`, keep existing single turnover task (`applied`).
        - If `room.status == 'ready'` -> room was already cleaned after an earlier checkout without a new check-in; **do not reopen to `dirty`**, update `last_booking_event_*`, record `processing_result = 'ignored_redundant'`.
 - **Documented Limitations:** Simplified current-state reconciliation per room (LWW on `occurred_at`, `event_id` tie-breaker), not full historical event sourcing. Manual UI checkouts do not fabricate PMS timestamps, so historical PMS replays older than unrecorded manual activity assume PMS timestamps govern booking-stream ordering.
-- **Arrival Priority:** Within each status group, rooms sort deterministically by `(is_arriving_today DESC, next_arrival_at ASC NULLS LAST, number ASC)` using `HOTEL_TIMEZONE`.
+- **Arrival Priority:** The API uses `HOTEL_TIMEZONE` to calculate `is_arriving_today` and `arrival_label`. Within each status group, today's arrivals come first, then future arrivals, then rooms without a current arrival. Arrival time and room number break ties. Demo reset seeds arrivals relative to the current hotel date.
 
 ---
 

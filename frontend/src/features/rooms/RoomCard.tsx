@@ -1,7 +1,7 @@
 import { AlertCircle, CheckSquare, Clock, MessageSquareWarning, User } from "lucide-react";
 
 import { StatusBadge, Tag } from "@/components/ui/badge";
-import { cn, formatArrivalLabel, formatRelativeAge } from "@/lib/utils";
+import { cn, formatRelativeAge } from "@/lib/utils";
 import type { RoomSummary } from "@/types/api";
 
 interface RoomCardProps {
@@ -11,7 +11,6 @@ interface RoomCardProps {
 }
 
 export function RoomCard({ room, onSelect, showStatusBadge = false }: RoomCardProps) {
-  const arrival = formatArrivalLabel(room.next_arrival_at);
   const serviceTasks = room.pending_tasks.filter((t) => t.type !== "turnover_cleaning");
   const isDirtyUnassigned = room.status === "dirty" && !room.assigned_cleaner;
 
@@ -27,7 +26,7 @@ export function RoomCard({ room, onSelect, showStatusBadge = false }: RoomCardPr
       )}
     >
       {/* Top row: room number, room type, arrival/status */}
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="tabular-nums text-[15px] font-semibold tracking-tight text-zinc-900">
@@ -38,10 +37,10 @@ export function RoomCard({ room, onSelect, showStatusBadge = false }: RoomCardPr
           <p className="mt-0.5 text-xs text-zinc-500">{room.room_type}</p>
         </div>
 
-        {arrival ? (
-          <Tag tone={arrival.isToday ? "amber" : "neutral"} className="shrink-0">
+        {room.arrival_label ? (
+          <Tag tone={room.is_arriving_today ? "amber" : "neutral"} className="shrink-0">
             <Clock className="h-3 w-3" />
-            {arrival.text}
+            {room.arrival_label}
           </Tag>
         ) : null}
       </div>
@@ -101,7 +100,7 @@ export function RoomCard({ room, onSelect, showStatusBadge = false }: RoomCardPr
                 className="flex items-start gap-1.5 rounded-lg border border-[#EDE9DF] bg-[#FAF8F3] px-2.5 py-1.5 text-xs text-zinc-700"
               >
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
-                <span className="leading-snug">{note.content}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere] leading-snug">{note.content}</span>
               </div>
             ))}
           </div>

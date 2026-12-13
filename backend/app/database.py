@@ -5,6 +5,8 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
 
+DEMO_RESET_LOCK_ID = 72839104
+
 
 class Base(DeclarativeBase):
     pass

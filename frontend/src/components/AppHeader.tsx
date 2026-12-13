@@ -38,7 +38,7 @@ export function AppHeader({ rightActions, subBar }: AppHeaderProps) {
               end
               className={({ isActive }) =>
                 cn(
-                  "inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3",
+                  "inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3",
                   isActive
                     ? "bg-[#18181B] text-white"
                     : "text-zinc-600 hover:bg-[#F3F1ED] hover:text-zinc-900",
@@ -51,7 +51,7 @@ export function AppHeader({ rightActions, subBar }: AppHeaderProps) {
               to="/inbox"
               className={({ isActive }) =>
                 cn(
-                  "inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3",
+                  "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3",
                   isActive
                     ? "bg-[#18181B] text-white"
                     : "text-zinc-600 hover:bg-[#F3F1ED] hover:text-zinc-900",
@@ -69,7 +69,7 @@ export function AppHeader({ rightActions, subBar }: AppHeaderProps) {
               to="/guest"
               className={({ isActive }) =>
                 cn(
-                  "inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3",
+                  "inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3",
                   isActive
                     ? "bg-[#18181B] text-white"
                     : "text-zinc-600 hover:bg-[#F3F1ED] hover:text-zinc-900",

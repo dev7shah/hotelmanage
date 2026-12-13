@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: butler-housekeeping-api
+    runtime: python
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: >-
+      python -m pip install uv==0.12.15 &&
+      cd backend &&
+      uv sync --locked --no-dev &&
+      uv run --no-sync alembic upgrade head &&
+      uv run --no-sync python -m app.seed
+    startCommand: cd backend && uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port "$PORT"
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.14"
+      - key: DATABASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: HOTEL_TIMEZONE
+        value: America/New_York

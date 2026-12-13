@@ -135,10 +135,14 @@ def _check_existing_by_external_id(
     )
     if existing is None:
         return None
-    if existing.room_id != payload.room_id or existing.original_message != payload.message:
+    if (
+        existing.room_id != payload.room_id
+        or existing.original_message != payload.message
+        or (payload.stay_id is not None and existing.stay_id != payload.stay_id)
+    ):
         raise ConflictError(
             "IDEMPOTENCY_CONFLICT",
-            "This submission identifier was already used for a different room or message.",
+            "This submission identifier was already used for a different stay or message.",
         )
     return _hydrate_requests(db, [existing])[0]
 
@@ -183,6 +187,10 @@ def submit_guest_request(
                 raise ConflictError(
                     "ROOM_NOT_OCCUPIED",
                     f"Room {room.number} is {room.status}; requests require an occupied room.",
+                )
+            if payload.stay_id is not None and room.current_stay_id != payload.stay_id:
+                raise ConflictError(
+                    "STAY_CHANGED", "The guest stay changed. Select an occupied room again."
                 )
 
             now_utc = datetime.now(UTC)

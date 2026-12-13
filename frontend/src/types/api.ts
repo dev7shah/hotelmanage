@@ -68,6 +68,8 @@ export interface RoomSummary {
   status: RoomStatus;
   current_stay_id: string | null;
   next_arrival_at: string | null;
+  is_arriving_today: boolean;
+  arrival_label: string | null;
   updated_at: string;
   active_turnover_task: Task | null;
   assigned_cleaner: Cleaner | null;
@@ -134,6 +136,7 @@ export interface GuestRequest {
 
 export interface GuestRequestCreatePayload {
   room_id: number;
+  stay_id?: string;
   message: string;
   channel?: "web";
   external_message_id?: string;

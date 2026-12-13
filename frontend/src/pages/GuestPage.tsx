@@ -36,7 +36,7 @@ function createSubmissionId(): string {
 
 export function GuestPage() {
   const queryClient = useQueryClient();
-  const [selectedRoomId, setSelectedRoomId] = useState<string>("");
+  const [selectedStayId, setSelectedStayId] = useState("");
   const [message, setMessage] = useState("");
   const [submissionKey, setSubmissionKey] = useState<string>(createSubmissionId);
   const [lastSubmitted, setLastSubmitted] = useState<GuestRequest | null>(null);
@@ -48,19 +48,7 @@ export function GuestPage() {
   });
 
   const occupiedRooms = occupiedRoomsQuery.data ?? [];
-
-  useEffect(() => {
-    if (occupiedRooms.length > 0 && !selectedRoomId) {
-      setSelectedRoomId(String(occupiedRooms[0].id));
-    } else if (
-      occupiedRooms.length > 0 &&
-      !occupiedRooms.some((r) => String(r.id) === selectedRoomId)
-    ) {
-      setSelectedRoomId(String(occupiedRooms[0].id));
-    } else if (occupiedRooms.length === 0 && selectedRoomId) {
-      setSelectedRoomId("");
-    }
-  }, [occupiedRooms, selectedRoomId]);
+  const selectedRoom = occupiedRooms.find((room) => room.current_stay_id === selectedStayId);
 
   // Poll automatically when an idempotent retry returned an in-flight request
   const liveRequestQuery = useQuery({
@@ -83,9 +71,10 @@ export function GuestPage() {
   }, [liveRequestQuery.data, lastSubmitted?.processing_state, queryClient]);
 
   const submitMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (roomId: number) =>
       submitGuestRequest({
-        room_id: Number(selectedRoomId),
+        room_id: roomId,
+        stay_id: selectedStayId,
         message: message.trim(),
         channel: "web",
         external_message_id: submissionKey,
@@ -106,6 +95,10 @@ export function GuestPage() {
       if (err instanceof ApiError && err.code === "IDEMPOTENCY_CONFLICT") {
         setSubmissionKey(createSubmissionId());
       }
+      if (err instanceof ApiError && ["ROOM_NOT_FOUND", "ROOM_NOT_OCCUPIED", "STAY_CHANGED"].includes(err.code)) {
+        setSelectedStayId("");
+        void occupiedRoomsQuery.refetch();
+      }
       const msg =
         err instanceof ApiError ? err.message : "Could not send request. Please retry.";
       setFormError(msg);
@@ -118,15 +111,15 @@ export function GuestPage() {
     setSubmissionKey(createSubmissionId());
   }
 
-  function handleRoomChange(nextRoomId: string) {
-    setSelectedRoomId(nextRoomId);
+  function handleRoomChange(nextStayId: string) {
+    setSelectedStayId(nextStayId);
     setFormError(null);
     setSubmissionKey(createSubmissionId());
   }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedRoomId) {
+    if (!selectedRoom) {
       setFormError("Please select an occupied room.");
       return;
     }
@@ -134,7 +127,7 @@ export function GuestPage() {
       setFormError("Please enter a request message.");
       return;
     }
-    submitMutation.mutate();
+    submitMutation.mutate(selectedRoom.id);
   }
 
   return (
@@ -158,7 +151,10 @@ export function GuestPage() {
               role="alert"
               className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800"
             >
-              Unable to load occupied rooms. Please refresh and try again.
+              <p>Unable to load occupied rooms.</p>
+              <Button className="mt-2" variant="outline" onClick={() => void occupiedRoomsQuery.refetch()}>
+                Try again
+              </Button>
             </div>
           ) : occupiedRoomsQuery.isPending ? (
             <div className="mt-4 space-y-3">
@@ -193,13 +189,14 @@ export function GuestPage() {
                 </label>
                 <select
                   id="guest-room-select"
-                  value={selectedRoomId}
+                  value={selectedRoom?.current_stay_id ?? ""}
                   disabled={submitMutation.isPending}
                   onChange={(e) => handleRoomChange(e.target.value)}
                   className="mt-1.5 min-h-11 w-full rounded-xl border border-[#E6E4DE] bg-white px-3 text-sm font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none"
                 >
+                  <option value="">Select an occupied room</option>
                   {occupiedRooms.map((room) => (
-                    <option key={room.id} value={room.id}>
+                    <option key={room.id} value={room.current_stay_id ?? ""}>
                       Room {room.number} · {room.room_type}
                     </option>
                   ))}
@@ -236,7 +233,7 @@ export function GuestPage() {
                       type="button"
                       disabled={submitMutation.isPending}
                       onClick={() => handleMessageChange(sample)}
-                      className="min-h-10 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] px-3 py-2 text-left text-xs leading-snug text-zinc-700 hover:border-zinc-400 hover:text-zinc-900"
+                      className="min-h-11 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] px-3 py-2 text-left text-xs leading-snug text-zinc-700 hover:border-zinc-400 hover:text-zinc-900"
                     >
                       {sample}
                     </button>
@@ -259,7 +256,7 @@ export function GuestPage() {
                 variant="primary"
                 size="lg"
                 className="w-full"
-                disabled={submitMutation.isPending || !message.trim()}
+                disabled={submitMutation.isPending || !selectedRoom || !message.trim()}
               >
                 <Send className="h-4 w-4" />
                 {submitMutation.isPending

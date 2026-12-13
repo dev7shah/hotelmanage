@@ -1,10 +1,17 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.ai.extractor import ExtractedTaskType
-from app.models import GuestNoteType, GuestRequestStatus, RoomStatus, TaskStatus, TaskType
+from app.models import (
+    BookingEventType,
+    GuestNoteType,
+    GuestRequestStatus,
+    RoomStatus,
+    TaskStatus,
+    TaskType,
+)
 
 
 class ErrorResponse(BaseModel):
@@ -59,6 +66,8 @@ class RoomSummaryOut(BaseModel):
     status: RoomStatus
     current_stay_id: str | None
     next_arrival_at: datetime | None
+    is_arriving_today: bool
+    arrival_label: str | None
     updated_at: datetime
     active_turnover_task: TaskOut | None
     assigned_cleaner: CleanerOut | None
@@ -88,6 +97,26 @@ class TaskAssignIn(BaseModel):
     cleaner_id: int | None = None
 
 
+class RoomCheckoutIn(BaseModel):
+    stay_id: str = Field(min_length=1, max_length=64)
+
+
+class BookingEventIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    event_id: str = Field(min_length=1, max_length=128)
+    type: BookingEventType
+    room: str = Field(min_length=1, max_length=16)
+    occurred_at: AwareDatetime
+
+
+class BookingEventOut(BaseModel):
+    event_id: str
+    room: str
+    outcome: Literal["applied", "duplicate", "ignored_stale", "ignored_redundant"]
+    room_status: RoomStatus
+
+
 class TaskCompleteOut(BaseModel):
     task: TaskOut
     room_status: RoomStatus
@@ -96,6 +125,7 @@ class TaskCompleteOut(BaseModel):
 
 class GuestRequestCreateIn(BaseModel):
     room_id: int
+    stay_id: str | None = Field(default=None, min_length=1, max_length=64)
     message: str = Field(min_length=1, max_length=1000)
     channel: Literal["web"] = "web"
     external_message_id: str | None = Field(default=None, min_length=1, max_length=128)

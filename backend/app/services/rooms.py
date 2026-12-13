@@ -1,9 +1,11 @@
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.config import get_settings
 from app.errors import ConflictError, NotFoundError
 from app.models import (
     Cleaner,
@@ -76,6 +78,17 @@ def _is_note_active(note: GuestNote, room: Room, now_utc: datetime) -> bool:
     return note.valid_until is None or note.valid_until > now_utc
 
 
+def _arrival_label(arrival: datetime, today: datetime) -> str | None:
+    local_day = arrival.date()
+    if local_day < today.date():
+        return None
+    if local_day == today.date():
+        return f"Arriving today at {arrival:%H:%M}"
+    if local_day == today.date() + timedelta(days=1):
+        return f"Tomorrow at {arrival:%H:%M}"
+    return f"{arrival:%b %d} at {arrival:%H:%M}"
+
+
 def _hydrate_rooms(
     db: Session, rooms: list[Room], include_details: bool = False
 ) -> list[RoomSummaryOut] | list[RoomDetailOut]:
@@ -83,6 +96,8 @@ def _hydrate_rooms(
         return []
 
     now_utc = datetime.now(UTC)
+    hotel_tz: ZoneInfo = get_settings().hotel_tz
+    hotel_now = now_utc.astimezone(hotel_tz)
     room_ids = [r.id for r in rooms]
 
     task_query = (
@@ -138,6 +153,7 @@ def _hydrate_rooms(
 
     results: list[RoomSummaryOut] | list[RoomDetailOut] = []
     for room in rooms:
+        local_arrival = room.next_arrival_at.astimezone(hotel_tz) if room.next_arrival_at else None
         room_tasks = tasks_by_room[room.id]
         pending_task_models = [t for t in room_tasks if t.status == TaskStatus.PENDING]
         pending_tasks = [task_to_schema(t) for t in pending_task_models]
@@ -164,6 +180,9 @@ def _hydrate_rooms(
             "status": RoomStatus(room.status),
             "current_stay_id": room.current_stay_id,
             "next_arrival_at": room.next_arrival_at,
+            "is_arriving_today": local_arrival is not None
+            and local_arrival.date() == hotel_now.date(),
+            "arrival_label": _arrival_label(local_arrival, hotel_now) if local_arrival else None,
             "updated_at": room.updated_at,
             "active_turnover_task": active_turnover_out,
             "assigned_cleaner": assigned_cleaner,
@@ -192,11 +211,19 @@ def _hydrate_rooms(
 
 def list_rooms(db: Session, status: RoomStatus | None = None) -> list[RoomSummaryOut]:
     with db.begin():
-        query = select(Room).order_by(Room.number.asc())
+        query = select(Room)
         if status is not None:
             query = query.where(Room.status == status)
-        rooms = db.scalars(query).all()
-        return _hydrate_rooms(db, list(rooms), include_details=False)  # type: ignore[return-value]
+        rooms = _hydrate_rooms(db, list(db.scalars(query).all()))
+        last = datetime.max.replace(tzinfo=UTC)
+        return sorted(
+            rooms,
+            key=lambda room: (
+                not room.is_arriving_today,
+                room.next_arrival_at if room.arrival_label and room.next_arrival_at else last,
+                room.number,
+            ),
+        )
 
 
 def get_room_detail(db: Session, room_id: int) -> RoomDetailOut:
@@ -213,7 +240,32 @@ def list_cleaners(db: Session) -> list[CleanerOut]:
         return [CleanerOut.model_validate(c) for c in cleaners]
 
 
-def checkout_room(db: Session, room_id: int) -> RoomSummaryOut:
+def turn_room_over(db: Session, room: Room, now_utc: datetime) -> None:
+    """Move a locked occupied room to dirty and queue its turnover in the caller's transaction."""
+    room.status = RoomStatus.DIRTY
+    room.current_stay_id = None
+    room.updated_at = now_utc
+    db.execute(
+        update(Task)
+        .where(
+            Task.room_id == room.id,
+            Task.status == TaskStatus.PENDING,
+            Task.type != TaskType.TURNOVER_CLEANING,
+        )
+        .values(status=TaskStatus.CANCELLED)
+    )
+    db.add(
+        Task(
+            room_id=room.id,
+            type=TaskType.TURNOVER_CLEANING,
+            description="Turnover cleaning",
+            status=TaskStatus.PENDING,
+            created_at=now_utc,
+        )
+    )
+
+
+def checkout_room(db: Session, room_id: int, expected_stay_id: str | None = None) -> RoomSummaryOut:
     """Atomically transition an occupied room to dirty and create one turnover cleaning task."""
     with db.begin():
         room = db.scalar(select(Room).where(Room.id == room_id).with_for_update())
@@ -225,34 +277,12 @@ def checkout_room(db: Session, room_id: int) -> RoomSummaryOut:
                 "ROOM_NOT_OCCUPIED",
                 f"Room {room.number} is currently {room.status} and cannot be checked out.",
             )
-
-        now_utc = datetime.now(UTC)
-        room.status = RoomStatus.DIRTY
-        room.current_stay_id = None
-        room.updated_at = now_utc
-
-        # Cancel lingering stay-specific service tasks while preserving their historical rows
-        db.execute(
-            update(Task)
-            .where(
-                Task.room_id == room.id,
-                Task.status == TaskStatus.PENDING,
-                Task.type != TaskType.TURNOVER_CLEANING,
+        if expected_stay_id is not None and room.current_stay_id != expected_stay_id:
+            raise ConflictError(
+                "STAY_CHANGED", "The guest stay changed. Refresh the room and retry."
             )
-            .values(status=TaskStatus.CANCELLED)
-        )
 
-        turnover_task = Task(
-            room_id=room.id,
-            stay_id=None,
-            assigned_cleaner_id=None,
-            type=TaskType.TURNOVER_CLEANING,
-            description="Turnover cleaning",
-            quantity=None,
-            status=TaskStatus.PENDING,
-            created_at=now_utc,
-        )
-        db.add(turnover_task)
+        turn_room_over(db, room, datetime.now(UTC))
         try:
             db.flush()
         except IntegrityError as exc:

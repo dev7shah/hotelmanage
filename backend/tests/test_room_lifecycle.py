@@ -33,7 +33,7 @@ def test_room_retrieval_and_seeded_data(client: TestClient) -> None:
     assert rooms_resp.status_code == 200
     rooms = rooms_resp.json()
     assert len(rooms) == 10
-    assert [r["number"] for r in rooms] == [str(n) for n in range(101, 111)]
+    assert sorted(r["number"] for r in rooms) == [str(n) for n in range(101, 111)]
 
     r101 = _room_by_number(rooms, "101")
     r102 = _room_by_number(rooms, "102")

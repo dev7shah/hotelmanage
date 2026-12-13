@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 interface ResponsiveSheetProps {
   open: boolean;
@@ -17,12 +17,23 @@ export function ResponsiveSheet({
   description,
   children,
 }: ResponsiveSheetProps) {
+  const opener = useRef<HTMLElement | null>(null);
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-zinc-950/35 backdrop-blur-[1px]" />
         <Dialog.Content
           {...(!description ? { "aria-describedby": undefined } : {})}
+          onOpenAutoFocus={() => {
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            if (opener.current?.isConnected && opener.current.getClientRects().length > 0) {
+              event.preventDefault();
+              opener.current.focus();
+            }
+          }}
           className={
             // Bottom sheet on phone/tablet (< lg), right side panel on desktop (>= lg)
             "fixed z-50 flex flex-col bg-white shadow-xl outline-none border-[#E6E4DE] " +
@@ -50,7 +61,7 @@ export function ResponsiveSheet({
               <button
                 type="button"
                 aria-label="Close room details"
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
               >
                 <X className="h-4 w-4" />
               </button>

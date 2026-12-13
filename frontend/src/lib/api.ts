@@ -11,7 +11,9 @@ import type {
   TaskCompleteResponse,
 } from "@/types/api";
 
-const API_BASE = (import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
+const API_BASE = (
+  import.meta.env.VITE_API_URL?.trim() || (import.meta.env.DEV ? "http://127.0.0.1:8000" : "")
+).replace(/\/+$/, "");
 
 export class ApiError extends Error {
   status: number;
@@ -26,6 +28,9 @@ export class ApiError extends Error {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  if (!API_BASE) {
+    throw new ApiError(503, "API_NOT_CONFIGURED", "The dashboard API URL is not configured.");
+  }
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 20000);
 
@@ -81,9 +86,10 @@ export function fetchCleaners(): Promise<Cleaner[]> {
   return requestJson<Cleaner[]>("/api/v1/cleaners");
 }
 
-export function checkoutRoom(roomId: number): Promise<RoomSummary> {
+export function checkoutRoom(roomId: number, stayId: string): Promise<RoomSummary> {
   return requestJson<RoomSummary>(`/api/v1/rooms/${roomId}/checkout`, {
     method: "POST",
+    body: JSON.stringify({ stay_id: stayId }),
   });
 }
 

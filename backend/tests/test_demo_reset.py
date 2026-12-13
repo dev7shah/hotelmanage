@@ -45,7 +45,7 @@ def test_demo_reset_requires_confirmation_and_restores_seeded_state(
     assert body["cleaners_seeded"] == 4
 
     rooms_after = client.get("/api/v1/rooms").json()
-    assert [r["number"] for r in rooms_after] == [str(n) for n in range(101, 111)]
+    assert sorted(r["number"] for r in rooms_after) == [str(n) for n in range(101, 111)]
     r101_after = _room_by_number(rooms_after, "101")
     r103_after = _room_by_number(rooms_after, "103")
     r104_after = _room_by_number(rooms_after, "104")

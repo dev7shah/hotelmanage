@@ -130,6 +130,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
           </span>
           <span className="text-xs text-zinc-500">{request.room_type}</span>
           <StatusPill request={request} />
+          {request.channel === "demo" ? <Tag tone="slate">Demo example</Tag> : null}
           {request.status === "processed" && request.tasks.length > 0 ? (
             <Tag tone="slate">
               {completedCount}/{request.tasks.length} tasks done
@@ -143,7 +144,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
       </div>
 
       {/* Verbatim guest message */}
-      <blockquote className="mt-3 break-words rounded-xl border border-[#EFECE6] bg-[#FAF9F7] px-3.5 py-2.5 text-sm text-zinc-900">
+      <blockquote className="mt-3 [overflow-wrap:anywhere] rounded-xl border border-[#EFECE6] bg-[#FAF9F7] px-3.5 py-2.5 text-sm text-zinc-900">
         “{request.original_message}”
       </blockquote>
 
@@ -226,7 +227,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                 {tasks.map((task, idx) => (
                   <div
                     key={idx}
-                    className="grid grid-cols-1 gap-2 rounded-xl border border-[#E6E4DE] bg-[#FAF9F7] p-2.5 sm:grid-cols-[150px_1fr_80px_36px]"
+                    className="grid grid-cols-1 gap-2 rounded-xl border border-[#E6E4DE] bg-[#FAF9F7] p-2.5 sm:grid-cols-[150px_minmax(0,1fr)_80px_44px]"
                   >
                     <select
                       aria-label={`Task ${idx + 1} type`}
@@ -238,7 +239,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                           prev.map((item, i) => (i === idx ? { ...item, type: val } : item)),
                         );
                       }}
-                      className="h-10 rounded-lg border border-[#E6E4DE] bg-white px-2 text-xs font-medium text-zinc-800"
+                      className="h-11 min-w-0 rounded-lg border border-[#E6E4DE] bg-white px-2 text-xs font-medium text-zinc-800"
                     >
                       <option value="amenity_delivery">Amenity delivery</option>
                       <option value="stayover_cleaning">Stayover clean</option>
@@ -258,7 +259,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                           ),
                         );
                       }}
-                      className="h-10 rounded-lg border border-[#E6E4DE] bg-white px-2.5 text-xs text-zinc-900"
+                      className="h-11 min-w-0 rounded-lg border border-[#E6E4DE] bg-white px-2.5 text-xs text-zinc-900"
                     />
                     <input
                       type="number"
@@ -278,14 +279,14 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                           ),
                         );
                       }}
-                      className="h-10 rounded-lg border border-[#E6E4DE] bg-white px-2.5 text-xs tabular-nums text-zinc-900"
+                      className="h-11 min-w-0 rounded-lg border border-[#E6E4DE] bg-white px-2.5 text-xs tabular-nums text-zinc-900"
                     />
                     <button
                       type="button"
                       aria-label={`Remove task ${idx + 1}`}
                       disabled={resolveMutation.isPending}
                       onClick={() => setTasks((prev) => prev.filter((_, i) => i !== idx))}
-                      className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#E6E4DE] bg-white text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 sm:w-9 sm:border-0 sm:bg-transparent"
+                      className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-[#E6E4DE] bg-white text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 sm:w-11 sm:border-0 sm:bg-transparent"
                     >
                       <Trash2 className="h-4 w-4" />
                       <span className="sm:hidden">Remove task</span>
@@ -325,7 +326,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                 {notes.map((note, idx) => (
                   <div
                     key={idx}
-                    className="grid grid-cols-1 gap-2 rounded-xl border border-[#E6E4DE] bg-[#FAF9F7] p-2.5 sm:grid-cols-[140px_1fr_110px_36px]"
+                    className="grid grid-cols-1 gap-2 rounded-xl border border-[#E6E4DE] bg-[#FAF9F7] p-2.5 sm:grid-cols-[140px_minmax(0,1fr)_110px_44px]"
                   >
                     <select
                       aria-label={`Note ${idx + 1} type`}
@@ -337,7 +338,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                           prev.map((item, i) => (i === idx ? { ...item, type: val } : item)),
                         );
                       }}
-                      className="h-10 rounded-lg border border-[#E6E4DE] bg-white px-2 text-xs font-medium text-zinc-800"
+                      className="h-11 min-w-0 rounded-lg border border-[#E6E4DE] bg-white px-2 text-xs font-medium text-zinc-800"
                     >
                       <option value="skip_cleaning">Skip cleaning</option>
                       <option value="preference">Preference</option>
@@ -355,7 +356,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                           prev.map((item, i) => (i === idx ? { ...item, content: val } : item)),
                         );
                       }}
-                      className="h-10 rounded-lg border border-[#E6E4DE] bg-white px-2.5 text-xs text-zinc-900"
+                      className="h-11 min-w-0 rounded-lg border border-[#E6E4DE] bg-white px-2.5 text-xs text-zinc-900"
                     />
                     <select
                       aria-label={`Note ${idx + 1} duration`}
@@ -374,7 +375,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                           ),
                         );
                       }}
-                      className="h-10 rounded-lg border border-[#E6E4DE] bg-white px-2 text-xs font-medium text-zinc-800"
+                      className="h-11 min-w-0 rounded-lg border border-[#E6E4DE] bg-white px-2 text-xs font-medium text-zinc-800"
                     >
                       <option value="today">Today</option>
                       <option value="stay">Whole stay</option>
@@ -385,7 +386,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                       aria-label={`Remove note ${idx + 1}`}
                       disabled={resolveMutation.isPending}
                       onClick={() => setNotes((prev) => prev.filter((_, i) => i !== idx))}
-                      className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#E6E4DE] bg-white text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 sm:w-9 sm:border-0 sm:bg-transparent"
+                      className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-[#E6E4DE] bg-white text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 sm:w-11 sm:border-0 sm:bg-transparent"
                     >
                       <Trash2 className="h-4 w-4" />
                       <span className="sm:hidden">Remove note</span>
