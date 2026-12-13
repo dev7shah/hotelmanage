@@ -18,11 +18,24 @@ from app.ai.extractor import (
         ("Bring 12 towels", "2 towels", "Deliver towels", 2, True),
         ("Bring 2 pillows and towels", "2 pillows and towels", "Deliver towels", 2, True),
         ("Bring 2 or 3 towels", "2 or 3 towels", "Deliver or 3 towels", 2, True),
+        ("Bring 2 or 3 towels", "3 towels", "Deliver towels", 3, True),
+        ("Bring 2–3 towels", "3 towels", "Deliver towels", 3, True),
+        ("Bring 2 towels", "towels", "Deliver towels", None, True),
+        ("Bring 2 packs of towels", "2 packs of towels", "Deliver towels", 2, True),
+        ("Bring 2 packs of towels", "towels", "Deliver towels", None, True),
+        ("Bring 2 packs of towels", "2 packs of towels", "Deliver packs of towels", 2, False),
         ("Bring 2 towels", "2 towels", "Deliver 4 towels", 2, True),
         ("Can I have extra towels?", "extra towels", "Deliver extra towels", None, False),
         ("Please bring 2 pillows", "2 pillows", "Deliver 2 pillows", 2, False),
         ("Could we get two extra towels?", "two extra towels", "Deliver extra towels", 2, False),
         ("¿Pueden traer 2 almohadas extra?", "2 almohadas extra", "almohadas extra", 2, False),
+        (
+            "¿Pueden traer 2 almohadas extra?",
+            "traer 2 almohadas extra",
+            "Deliver 2 almohadas extra",
+            2,
+            False,
+        ),
     ],
 )
 def test_amenity_item_and_quantity_are_supported(
@@ -93,6 +106,46 @@ def test_review_note_with_invented_content_or_duration(content, duration) -> Non
     assert validated.needs_review
 
 
+@pytest.mark.parametrize(
+    ("excerpt", "content", "needs_review"),
+    [
+        ("clean the bathroom today", "Do not clean the bathroom today", True),
+        ("skip cleaning today", "Skip cleaning and leave the room unlocked today", True),
+        ("do not clean the bathroom today", "Skip cleaning today", True),
+        ("do not clean the bathroom today", "Do not clean the bathroom today", False),
+    ],
+)
+def test_skip_note_preserves_polarity_and_scope(
+    excerpt: str, content: str, needs_review: bool
+) -> None:
+    result = AIExtractionResult(
+        notes=[
+            ExtractedNote(
+                type="skip_cleaning",
+                content=content,
+                duration="today",
+                source_excerpt=excerpt,
+            )
+        ],
+    )
+    validated = validate_and_normalize_extraction(f"Please {excerpt}.", result)
+    assert validated.needs_review is needs_review
+
+
+def test_skip_note_cannot_omit_timing_from_its_quote() -> None:
+    result = AIExtractionResult(
+        notes=[
+            ExtractedNote(
+                type="skip_cleaning",
+                content="Skip cleaning",
+                source_excerpt="skip cleaning",
+            )
+        ]
+    )
+    validated = validate_and_normalize_extraction("Please skip cleaning today.", result)
+    assert validated.needs_review
+
+
 def test_natural_paraphrasing_and_multilingual_quantities_are_accepted() -> None:
     # Paraphrased English delivery & skip_cleaning + stay preference
     paraphrased = AIExtractionResult(
@@ -127,11 +180,9 @@ def test_natural_paraphrasing_and_multilingual_quantities_are_accepted() -> None
     )
     validated = validate_and_normalize_extraction(
         (
-            "Could we get 3 extra bath towels delivered to the room? Also tidy up our room and "
-            "empty the bins, or don't service our room for the rest of our stay — no wait, "
-            "just prefer hypoallergenic pillows."
+            "Could we get 3 extra bath towels delivered to the room? Please don't service our "
+            "room for the rest of our stay, and we prefer hypoallergenic pillows."
         ),
-        # Check non-contradictory phrasing below in two clean assertions:
         AIExtractionResult(
             tasks=[paraphrased.tasks[0]],
             notes=paraphrased.notes,

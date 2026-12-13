@@ -1,6 +1,7 @@
 from functools import lru_cache
 
-from app.ai.extractor import ExtractorProtocol, GeminiExtractor
+from app.ai.extractor import ExtractorProtocol
+from app.ai.providers import build_extractor
 from app.config import get_settings
 from app.rate_limit import RequestRateLimiter
 
@@ -15,9 +16,4 @@ def get_rate_limiter() -> RequestRateLimiter:
 
 
 def get_extractor() -> ExtractorProtocol:
-    settings = get_settings()
-    return GeminiExtractor(
-        api_key=settings.gemini_api_key,
-        model=settings.gemini_model,
-        timeout_seconds=settings.llm_timeout_seconds,
-    )
+    return build_extractor(get_settings())

@@ -81,7 +81,9 @@ CARRIER_WORDS = frozenset(
         "additional",
         "an",
         "and",
+        "apporter",
         "bring",
+        "bringen",
         "can",
         "could",
         "deliver",
@@ -112,6 +114,7 @@ CARRIER_WORDS = frozenset(
         "some",
         "the",
         "to",
+        "traer",
         "up",
         "us",
         "want",
@@ -128,12 +131,28 @@ TASK_NEGATION_RE = re.compile(
 NEGATE_SKIP_RE = re.compile(
     r"\b(?:don't\s+skip|do\s+not\s+skip|not\s+skip|never\s+skip|no\s+skip)\b"
 )
-SKIP_CLEANING_VOCAB_RE = re.compile(
-    r"\b(?:skip|clean|cleaning|service|housekeeping|maid|tidy|limpiar|limpieza|servicio|"
-    r"nettoyer|ménage|menage|reinigen|putzen|pulire)\b"
+SKIP_CLEANING_INTENT_RE = re.compile(
+    r"\b(?:(?:skip|pause|decline)\s+(?:(?:the|our|my|routine|room)\s+)*"
+    r"(?:cleaning|housekeeping|service)|"
+    r"(?:do not|don't|no need to)\s+(?:clean|service|tidy)|"
+    r"no\s+(?:cleaning|housekeeping|limpiar|limpieza|servicio)|"
+    r"ne\s+pas\s+nettoyer|kein\s+(?:zimmerservice|housekeeping)|nicht\s+(?:reinigen|putzen))\b"
+)
+UNSCOPED_SKIP_RE = re.compile(
+    r"(?:(?:skip|pause|decline) (?:(?:the|our|my|routine|room) )*(?:cleaning|housekeeping|service)|"
+    r"(?:do not|don't|no need to) (?:clean|service|tidy)(?: (?:the|our|my|this) room)?|"
+    r"no (?:cleaning|housekeeping|limpieza|servicio)|no limpiar(?: (?:la|nuestra) habitación)?|"
+    r"ne pas nettoyer(?: (?:la|notre) chambre)?|"
+    r"kein (?:zimmerservice|housekeeping)|nicht (?:reinigen|putzen))"
 )
 CLAUSE_BREAK_RE = re.compile(r"(?:[.,;!?&\n]+|\b(?:and|but|also|y|pero|et|mais|und|aber)\b)")
 COMPOUND_AND_OR_RE = re.compile(r"\b(?:and|or|y|o|et|ou|und|oder)\b")
+NUMBER_JOIN = r"(?:[-–—−./]\s*|\b(?:to|or|o|ou|oder|a)\s+)"
+CLIPPED_QUANTITY_RE = re.compile(rf"\b([^\W_]+)\s*{NUMBER_JOIN}$")
+PRECEDING_NUMBER_RE = re.compile(r"\b([^\W_]+)\s+$")
+PRECEDING_UNIT_RE = re.compile(
+    r"\b(?:packs?|sets?|pairs?|boxes|bags?|bundles?|bottles?|cartons?|rolls?)\s+of\s+$"
+)
 OUT_OF_SCOPE_SIGNAL_RE = re.compile(
     r"\b(?:turnover|check[\s-]*out|check[\s-]*in|mark\s+(?:the\s+)?room\s+ready|"
     r"late\s+checkout|early\s+check[\s-]*in|refund|billing|invoice|charge|"
@@ -197,12 +216,31 @@ class ExtractionValidationError(ExtractionError):
         self.candidate_payload = candidate_payload
 
 
+def _gemini_api_failure(error: genai_errors.APIError) -> ExtractionProviderError:
+    # Use the response only for classification. Provider bodies may contain sensitive details.
+    detail = str(error.details).casefold()
+    code = error.code
+    if code == 401 or "api_key_invalid" in detail or "api key not valid" in detail:
+        hint = "check GEMINI_API_KEY in backend/.env"
+    elif code == 403:
+        hint = "check API key restrictions and project access to the model in Google AI Studio"
+    elif code == 404:
+        hint = "check GEMINI_MODEL and whether the project can access that model"
+    elif code == 429:
+        hint = "check the project's Gemini quota and rate limits"
+    elif code == 400:
+        hint = "Gemini rejected the request parameters or structured-output schema"
+    else:
+        hint = "Gemini could not complete the request"
+    return ExtractionProviderError(f"Gemini API HTTP {code}: {hint}")
+
+
 class ExtractorProtocol(Protocol):
     def extract(self, message: str) -> AIExtractionResult: ...
 
 
 def _normalize_text(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().casefold()
+    return re.sub(r"\s+", " ", text).strip().casefold().replace("’", "'")
 
 
 def _word_tokens(text: str) -> list[str]:
@@ -257,6 +295,15 @@ def _preceding_clause(normalized_message: str, start_idx: int) -> str:
     return segments[-1].strip() if segments else ""
 
 
+def _quantity_before_excerpt(message: str, start: int) -> bool:
+    prefix = message[:start]
+    clipped = CLIPPED_QUANTITY_RE.search(prefix)
+    if clipped is not None and _item_quantity(clipped[1]) is not None:
+        return True
+    adjacent = PRECEDING_NUMBER_RE.search(prefix)
+    return adjacent is not None and _item_quantity(adjacent[1]) is not None
+
+
 def _escalate(result: AIExtractionResult, fallback_reason: str) -> AIExtractionResult:
     # Preserve specific model-supplied review reasons rather than overwriting them.
     reason = result.review_reason.strip() if result.review_reason else ""
@@ -277,6 +324,11 @@ def _matches_task_evidence(
     excerpt_nums = _extract_quantities(excerpt)
     desc_nums = _extract_quantities(task.description)
 
+    if task.type == TaskType.AMENITY_DELIVERY:
+        if _quantity_before_excerpt(normalized_message, span[0]):
+            return False, "Quote omits part of the guest's stated quantity"
+        if PRECEDING_UNIT_RE.search(normalized_message[: span[0]]):
+            return False, "Quote omits a package or unit associated with the item"
     if len(excerpt_nums) > 1:
         return False, "Quoted request contains multiple numbers or a quantity range"
 
@@ -300,17 +352,26 @@ def _matches_task_evidence(
             return False, "Task description mentions a count when quantity is unspecified"
 
     preceding = _preceding_clause(normalized_message, span[0])
-    if TASK_NEGATION_RE.search(excerpt) or TASK_NEGATION_RE.search(preceding):
+    if any(
+        TASK_NEGATION_RE.search(text)
+        for text in (excerpt, preceding, _normalize_text(task.description))
+    ):
         return False, "Task references a negated or cancelled instruction"
 
     desc_tokens = _meaningful_tokens(task.description)
     excerpt_tokens = _meaningful_tokens(excerpt)
     if not desc_tokens:
         return False, "Extracted task description is missing item or action details"
-    if not desc_tokens.issubset(excerpt_tokens):
-        return False, "Extracted task description introduces terms not grounded in the quote"
+    if desc_tokens != excerpt_tokens:
+        return False, "Extracted task changes or omits item details from the quote"
 
     return True, None
+
+
+def _skip_statement(text: str) -> str:
+    statement = _normalize_text(TODAY_RE.sub("", WHOLE_STAY_RE.sub("", text)))
+    statement = statement.strip(" .,!?:;").removeprefix("please ").removesuffix(" please")
+    return statement.removesuffix(" for the").removesuffix(" for")
 
 
 def _matches_note_evidence(
@@ -343,8 +404,18 @@ def _matches_note_evidence(
     if note.type == GuestNoteType.SKIP_CLEANING:
         if NEGATE_SKIP_RE.search(excerpt) or NEGATE_SKIP_RE.search(f"{preceding} {excerpt}"):
             return False, "Cleaning preference contains negated skip instruction"
-        if not SKIP_CLEANING_VOCAB_RE.search(excerpt):
-            return False, "Skip-cleaning note is not grounded in cleaning language"
+        if not SKIP_CLEANING_INTENT_RE.search(excerpt):
+            return False, "Quote does not explicitly ask to skip cleaning"
+        following = CLAUSE_BREAK_RE.split(normalized_message[span[1] :], maxsplit=1)[0]
+        if _meaningful_tokens(following):
+            return False, "Quote omits a qualifier after the cleaning instruction"
+        source_statement = _skip_statement(excerpt)
+        note_statement = _skip_statement(content)
+        if note_statement != source_statement and not (
+            UNSCOPED_SKIP_RE.fullmatch(source_statement)
+            and UNSCOPED_SKIP_RE.fullmatch(note_statement)
+        ):
+            return False, "Skip-cleaning note changes the instruction or its scope"
         return True, None
 
     if TASK_NEGATION_RE.search(preceding):
@@ -352,8 +423,8 @@ def _matches_note_evidence(
 
     content_tokens = _meaningful_tokens(content)
     excerpt_tokens = _meaningful_tokens(excerpt)
-    if not content_tokens or not content_tokens.issubset(excerpt_tokens):
-        return False, "Extracted note introduces terms not grounded in the guest message"
+    if not content_tokens or content_tokens != excerpt_tokens:
+        return False, "Extracted note changes or omits details from the quoted instruction"
 
     return True, None
 
@@ -449,44 +520,53 @@ class GeminiExtractor:
         model: str,
         timeout_seconds: float = 10.0,
         base_url: str | None = None,
+        system_prompt: str = SYSTEM_PROMPT,
     ) -> None:
         self.api_key = api_key
         self.model = model
         self.timeout_seconds = timeout_seconds
         self.base_url = base_url
+        self.system_prompt = system_prompt
 
     def extract(self, message: str) -> AIExtractionResult:
         if not self.api_key.strip():
             raise ExtractionProviderError("AI extraction provider is not configured")
 
         timeout_ms = max(100, int(self.timeout_seconds * 1000))
-        http_options = types.HttpOptions(
-            timeout=timeout_ms,
-            retry_options=types.HttpRetryOptions(attempts=1),
-            base_url=self.base_url,
-        )
-
-        with genai.Client(api_key=self.api_key, http_options=http_options) as client:
+        with (
+            httpx.Client() as transport,
+            genai.Client(
+                api_key=self.api_key,
+                http_options=types.HttpOptions(
+                    timeout=timeout_ms,
+                    retry_options=types.HttpRetryOptions(attempts=1),
+                    base_url=self.base_url,
+                    httpx_client=transport,
+                ),
+            ) as client,
+        ):
             try:
                 response = client.models.generate_content(
                     model=self.model,
                     contents=build_user_prompt(message),
                     config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_PROMPT,
+                        system_instruction=self.system_prompt,
                         temperature=0.0,
                         response_mime_type="application/json",
-                        response_schema=AIExtractionResult,
+                        response_json_schema=AIExtractionResult.model_json_schema(),
                     ),
                 )
             except (TimeoutError, httpx.TimeoutException) as exc:
                 raise ExtractionTimeoutError("AI extraction timed out") from exc
-            except genai_errors.APIError as exc:
-                msg = str(exc).lower()
-                if "timeout" in msg or "timed out" in msg or "deadline" in msg:
-                    raise ExtractionTimeoutError("AI extraction timed out") from exc
+            except httpx.ConnectError as exc:
                 raise ExtractionProviderError(
-                    "AI extraction service temporarily unavailable"
+                    "Could not connect to Gemini. "
+                    "Check access to generativelanguage.googleapis.com."
                 ) from exc
+            except genai_errors.APIError as exc:
+                if exc.code in (408, 504) or exc.status == "DEADLINE_EXCEEDED":
+                    raise ExtractionTimeoutError("AI extraction timed out") from exc
+                raise _gemini_api_failure(exc) from exc
             except Exception as exc:
                 msg = str(exc).lower()
                 if "timeout" in msg or "timed out" in msg:

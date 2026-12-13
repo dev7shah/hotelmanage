@@ -11,7 +11,7 @@
 - **Single Source of Truth:** FastAPI + PostgreSQL enforce every room transition, task invariant, stay boundary, and AI extraction outcome. The frontend never derives authoritative room state locally.
 - **Keep Out:** No Redis, Kafka, Celery, microservices, vector databases, RAG, LangChain, autonomous agents, authentication/SSO, or dashboard analytics bloat.
 - **Explicit Deviations from Initial Draft:**
-  - *Single LLM provider (`Gemini` only):* Uses `google-genai` (`gemini-3.6-flash`, verified active Stable model supporting native Pydantic `response_schema` structured outputs; `gemini-2.5-flash` is deprecated and auto-routed). A slim `LLMExtractor` protocol allows swapping or mocking without multi-provider boilerplate.
+  - *LLM provider:* `AI_PROVIDER` selects one provider for the backend and live eval. Gemini uses `gemini-3.5-flash-lite` by default. Set `AI_PROVIDER=groq` and `GROQ_API_KEY` to use Groq's `openai/gpt-oss-20b`. Both providers implement the same extraction interface.
   - *No extra `activity_logs` or `/rooms/{id}/mark-cleaned` endpoints:* Operational continuity across cleaner reassignments uses `tasks`, `guest_requests`, `guest_notes`, and `booking_events`; completing a room's active `turnover_cleaning` task uses the canonical `POST /api/v1/tasks/{task_id}/complete` route.
   - *Hosting (`Vercel` + `Render Free Web` + `Neon Free Postgres`):* Render free PostgreSQL deletes databases after 30 days and Supabase pauses after 7 idle days; Neon persists across deployments and auto-wakes in ~400ms, meeting the 2+ week availability target without paid upgrades.
 
@@ -219,7 +219,7 @@ All mutating transactions acquire row locks in one global order to guarantee zer
 
 ## 6. AI Extraction & Human Review Pipeline
 
-- **Model & Structured Output:** Single provider (`google-genai`, `gemini-3.6-flash` default via `GEMINI_MODEL`), single-attempt `10s` bounded timeout (`retry_options.attempts=1`, catching `httpx.TimeoutException` and `TimeoutError`), strict Pydantic schema (`extra="forbid"`):
+- **Model & Structured Output:** Gemini and Groq use the same Pydantic extraction schema and one provider request with a default 10-second timeout. The backend then checks the result against the guest's message.
   - `tasks`: `type` in `('amenity_delivery', 'stayover_cleaning', 'other_housekeeping')` (*`turnover_cleaning` excluded*), `description: str`, `quantity: int | None` (`null` when unstated), `source_excerpt: str`.
   - `notes`: `type` in `('skip_cleaning', 'preference', 'general')`, `content: str`, `duration: Literal['today', 'stay'] | None`, `source_excerpt: str`.
   - `unhandled_clauses: list[str]`, `needs_review: bool`, `review_reason: str | None`.
@@ -307,6 +307,6 @@ butler/
 2. **Phase 2 — Core Room Lifecycle & Task Assignment API**
 3. **Phase 3 — Real Gemini Extraction & Human Review API**
 4. **Phase 4 — Mobile-First Frontend (`Board`, `Inbox`, `Guest`, `Demo Reset`)**
-5. **Phase 5 — PostgreSQL Pytest Suite & Live Gemini Evaluation**
+5. **Phase 5 — PostgreSQL Pytest Suite & Live Model Evaluation**
 6. **Phase 6 — Public Deployment (Neon + Render + Vercel) & End-to-End Verification**
 7. **Phase 7 — Stretch Goals (`booking_events` & `arrival priority`) + Stretch Tests**

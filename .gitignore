@@ -10,6 +10,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+.eval-responses.sqlite3*
 
 # Node / Frontend
 node_modules/
