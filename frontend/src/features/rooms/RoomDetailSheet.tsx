@@ -141,6 +141,22 @@ export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDeta
         </div>
 
         {/* Action feedback / errors */}
+        {detailQuery.isError ? (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
+          >
+            <span>Could not refresh full room history.</span>
+            <button
+              type="button"
+              onClick={() => void detailQuery.refetch()}
+              className="min-h-8 shrink-0 font-semibold underline underline-offset-2"
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
+
         {actionError ? (
           <div
             role="alert"
@@ -400,7 +416,7 @@ function ServiceTaskRow({
           value={task.assigned_cleaner_id ?? ""}
           disabled={disabled}
           onChange={(e) => onAssign(e.target.value === "" ? null : Number(e.target.value))}
-          className="h-9 flex-1 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] px-2.5 text-xs font-medium text-zinc-800 focus:border-zinc-900 focus:outline-none disabled:opacity-50"
+          className="min-h-11 flex-1 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] px-2.5 text-xs font-medium text-zinc-800 focus:border-zinc-900 focus:outline-none disabled:opacity-50"
         >
           <option value="">Unassigned</option>
           {cleaners.map((c) => (

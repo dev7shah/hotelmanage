@@ -190,3 +190,16 @@ class GuestRequestOut(BaseModel):
     reviewed_at: datetime | None
     tasks: list[TaskOut]
     notes: list[GuestNoteOut]
+
+
+class DemoResetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: Literal[True]
+
+
+class DemoResetOut(BaseModel):
+    status: Literal["reset"] = "reset"
+    rooms_seeded: int
+    cleaners_seeded: int
+    reset_at: datetime

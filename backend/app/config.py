@@ -1,3 +1,4 @@
+import ipaddress
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -29,6 +30,10 @@ class Settings(BaseSettings):
 
     rate_limit_per_minute: int = 15
     ai_daily_limit: int = 500
+    trust_proxy_headers: bool = False
+    trusted_proxy_cidrs: str = (
+        "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10"
+    )
 
     @property
     def normalized_database_url(self) -> str:
@@ -41,6 +46,17 @@ class Settings(BaseSettings):
     @property
     def allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
+
+    @property
+    def trusted_proxy_networks(
+        self,
+    ) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+        networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+        for raw in self.trusted_proxy_cidrs.split(","):
+            entry = raw.strip()
+            if entry:
+                networks.append(ipaddress.ip_network(entry, strict=False))
+        return tuple(networks)
 
     @property
     def hotel_tz(self) -> ZoneInfo:

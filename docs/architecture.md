@@ -189,7 +189,7 @@ All mutating transactions acquire row locks in one global order to guarantee zer
 | Checkout during human review | **Application Transaction** (`resolve` locks `rooms` & `guest_requests`) | If `room.current_stay_id != req.stay_id`, creating stay tasks/notes returns `409 Conflict`; dismissing/resolving without tasks is permitted. |
 | Human resolution racing LLM response | **Application Transaction** (`guest_requests FOR UPDATE`) | If staff resolves while LLM is in flight, `TX2` sees `status != 'received'` and exits without overwriting or duplicating tasks. |
 | Completing stale/cancelled cleaning task | **Application Transaction** (`rooms` + `tasks FOR UPDATE`) | Requires `task.status == 'pending'` AND (`task.type != 'turnover_cleaning'` OR `room.status == 'dirty'`); returns `409` otherwise. |
-| Demo reset during LLM processing | **Application Transaction** (`demo_reset` locks all `rooms` ordered by `id`) | Reset deletes active requests and regenerates `stay_id`s; `TX2` detects missing request row and returns **`409 DEMO_RESET_CONFLICT`** cleanly. |
+| Demo reset during LLM processing | **Application Transaction** (`pg_advisory_xact_lock` + all `rooms` locked by `id`) | Reset serializes concurrent resets cleanly, deletes active requests, and regenerates `stay_id`s; `TX2` detects missing rows and returns **`409 DEMO_RESET_CONFLICT`**. |
 | Expired notes & prior-stay service tasks | **Checkout Transaction + Query Filter** | Checkout cancels pending non-turnover tasks and clears `room.current_stay_id`; expired notes (`valid_until <= now`) and old `stay_id` notes never render on active rooms. |
 | Duplicate client submission & payload reuse | **DB Unique Index** (`uq_guest_req_channel_ext_id`) + App check | Same `external_message_id` + same `(room_id, original_message)` returns `200 OK`; different payload with same key returns **`409 IDEMPOTENCY_CONFLICT`**. |
 
@@ -219,14 +219,14 @@ All mutating transactions acquire row locks in one global order to guarantee zer
 
 ## 6. AI Extraction & Human Review Pipeline
 
-- **Model & Structured Output:** Single provider (`google-genai`, `gemini-3.6-flash` default via `GEMINI_MODEL`), `10s` bounded timeout, strict Pydantic schema (`extra="forbid"`):
+- **Model & Structured Output:** Single provider (`google-genai`, `gemini-3.6-flash` default via `GEMINI_MODEL`), single-attempt `10s` bounded timeout (`retry_options.attempts=1`, catching `httpx.TimeoutException` and `TimeoutError`), strict Pydantic schema (`extra="forbid"`):
   - `tasks`: `type` in `('amenity_delivery', 'stayover_cleaning', 'other_housekeeping')` (*`turnover_cleaning` excluded*), `description: str`, `quantity: int | None` (`null` when unstated), `source_excerpt: str`.
   - `notes`: `type` in `('skip_cleaning', 'preference', 'general')`, `content: str`, `duration: Literal['today', 'stay'] | None`, `source_excerpt: str`.
-  - `needs_review: bool`, `review_reason: str | None`.
+  - `unhandled_clauses: list[str]`, `needs_review: bool`, `review_reason: str | None`.
 - **Semantic & Grounding Validation:**
-  1. Every extracted item's `source_excerpt` must match a normalized substring of `original_message`.
-  2. Auto-applied `quantity` must be `None` or `1..10` (`11..50` escalates to `needs_review`; `<= 0` or `> 50` fails validation).
-  3. Empty extraction (`len(tasks) == 0 and len(notes) == 0`) or partial ambiguity/unsupported/contradictory/prompt-injection content routes the **entire** request to `needs_review` (never partial auto-creation).
+  1. Every extracted item's `source_excerpt` must match a word-bounded normalized substring of `original_message`, with token-subset item grounding (supporting natural paraphrasing and pluralization) and clause-scoped negation checks.
+  2. Auto-applied `quantity` must be `None` or `1..10` parsed from explicit numeric or multilingual word counts in `source_excerpt` (`11..50` escalates to `needs_review`; `<= 0` or `> 50` fails validation; ranges/multi-item conjunctions escalate).
+  3. Contradictory combinations (e.g. `skip_cleaning` + `stayover_cleaning`), empty extractions, non-empty `unhandled_clauses`, or partial ambiguity/unsupported/prompt-injection content route the **entire** request to `needs_review` while preserving helpful model-supplied reasons (never partial auto-creation).
   4. `duration == 'today'` resolves `valid_until` deterministically from `guest_request.created_at` in `HOTEL_TIMEZONE` (end of that local day in UTC).
 - **Review Inbox Clarity:**
   - `status == 'received'` with age `< 30s` renders as `"Processing..."` (not as an error); age `>= 30s` surfaces in the Review Queue as `"Processing interrupted — needs review"`.
@@ -254,7 +254,7 @@ All mutating transactions acquire row locks in one global order to guarantee zer
 
 ## 8. Security, Deployment & Evaluation
 
-- **Public Demo Hardening:** All secrets server-side; strict `ALLOWED_ORIGINS` CORS; `1..1000` char message bound; bounded `10s` LLM timeout; in-memory sliding-window per-IP rate limiter (`RATE_LIMIT_PER_MINUTE` -> `429`, skipped on idempotent retries) + daily LLM call cap (`AI_DAILY_LIMIT`, routing excess new submissions safely to `needs_review` so messages are never dropped), with single-process restart limitations documented in `README.md`.
+- **Public Demo Hardening & Trusted Proxy Assumptions:** All secrets server-side; strict `ALLOWED_ORIGINS` CORS; `1..1000` char message bound; bounded single-attempt `10s` LLM timeout; in-memory sliding-window per-IP rate limiter (`RATE_LIMIT_PER_MINUTE` -> `429`, skipped on idempotent retries, and **never** reset by `/api/v1/demo/reset`) + daily LLM call cap (`AI_DAILY_LIMIT`, routing excess new submissions safely to `needs_review` so messages are never dropped). Direct peers never honor `X-Forwarded-For` (`TRUST_PROXY_HEADERS=false` by default); when hosted behind a managed reverse proxy such as Render (`TRUST_PROXY_HEADERS=true`), forwarding headers are accepted only from configured `TRUSTED_PROXY_CIDRS` and parsed right-to-left (stopping at the first untrusted client IP) so spoofed leftmost headers cannot bypass rate limiting. Single-process in-memory limiter resets on container restart and does not share counters across horizontally scaled replicas.
 - **Hosting Cold-Start UX:** Frontend detects slow initial API response (`> 3s`) or transient `502`/`503` on Render wakeup and shows a calm `"Waking housekeeping server..."` retry state rather than failing abruptly.
 - **Testing & AI Evaluation:**
   - Deterministic Pytest + HTTPX tests against **PostgreSQL** (`compose.yaml`) with mocked LLM covering all core invariants, concurrency races, stale-stay checks, and stretch booking-event edge cases.

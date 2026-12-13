@@ -143,7 +143,7 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
       </div>
 
       {/* Verbatim guest message */}
-      <blockquote className="mt-3 rounded-xl border border-[#EFECE6] bg-[#FAF9F7] px-3.5 py-2.5 text-sm text-zinc-900">
+      <blockquote className="mt-3 break-words rounded-xl border border-[#EFECE6] bg-[#FAF9F7] px-3.5 py-2.5 text-sm text-zinc-900">
         “{request.original_message}”
       </blockquote>
 
@@ -285,9 +285,10 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                       aria-label={`Remove task ${idx + 1}`}
                       disabled={resolveMutation.isPending}
                       onClick={() => setTasks((prev) => prev.filter((_, i) => i !== idx))}
-                      className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-900"
+                      className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#E6E4DE] bg-white text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 sm:w-9 sm:border-0 sm:bg-transparent"
                     >
                       <Trash2 className="h-4 w-4" />
+                      <span className="sm:hidden">Remove task</span>
                     </button>
                   </div>
                 ))}
@@ -384,9 +385,10 @@ export function RequestReviewCard({ request }: RequestReviewCardProps) {
                       aria-label={`Remove note ${idx + 1}`}
                       disabled={resolveMutation.isPending}
                       onClick={() => setNotes((prev) => prev.filter((_, i) => i !== idx))}
-                      className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-900"
+                      className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#E6E4DE] bg-white text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 sm:w-9 sm:border-0 sm:bg-transparent"
                     >
                       <Trash2 className="h-4 w-4" />
+                      <span className="sm:hidden">Remove note</span>
                     </button>
                   </div>
                 ))}

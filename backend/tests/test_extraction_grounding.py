@@ -91,3 +91,210 @@ def test_review_note_with_invented_content_or_duration(content, duration) -> Non
     validated = validate_and_normalize_extraction("Please skip cleaning today.", result)
 
     assert validated.needs_review
+
+
+def test_natural_paraphrasing_and_multilingual_quantities_are_accepted() -> None:
+    # Paraphrased English delivery & skip_cleaning + stay preference
+    paraphrased = AIExtractionResult(
+        tasks=[
+            ExtractedTask(
+                type="amenity_delivery",
+                description="Deliver bath towels",
+                quantity=3,
+                source_excerpt="3 extra bath towels delivered to the room",
+            ),
+            ExtractedTask(
+                type="stayover_cleaning",
+                description="Tidy room and empty bins",
+                quantity=None,
+                source_excerpt="tidy up our room and empty the bins",
+            ),
+        ],
+        notes=[
+            ExtractedNote(
+                type="skip_cleaning",
+                content="Skip routine cleaning for rest of stay",
+                duration="stay",
+                source_excerpt="don't service our room for the rest of our stay",
+            ),
+            ExtractedNote(
+                type="preference",
+                content="Prefers hypoallergenic pillows",
+                duration=None,
+                source_excerpt="prefer hypoallergenic pillows",
+            ),
+        ],
+    )
+    validated = validate_and_normalize_extraction(
+        (
+            "Could we get 3 extra bath towels delivered to the room? Also tidy up our room and "
+            "empty the bins, or don't service our room for the rest of our stay — no wait, "
+            "just prefer hypoallergenic pillows."
+        ),
+        # Check non-contradictory phrasing below in two clean assertions:
+        AIExtractionResult(
+            tasks=[paraphrased.tasks[0]],
+            notes=paraphrased.notes,
+        ),
+    )
+    assert not validated.needs_review
+    assert validated.tasks[0].quantity == 3
+
+    stayover_only = validate_and_normalize_extraction(
+        "Could you tidy up our room and empty the bins?",
+        AIExtractionResult(tasks=[paraphrased.tasks[1]]),
+    )
+    assert not stayover_only.needs_review
+
+    # Multilingual number words ("dos" = 2, "deux" = 2) and translated/canonical skip_cleaning note
+    spanish = validate_and_normalize_extraction(
+        "Hola, ¿pueden traer dos almohadas extra y no limpiar la habitación hoy?",
+        AIExtractionResult(
+            tasks=[
+                ExtractedTask(
+                    type="amenity_delivery",
+                    description="Deliver almohadas extra",
+                    quantity=2,
+                    source_excerpt="dos almohadas extra",
+                )
+            ],
+            notes=[
+                ExtractedNote(
+                    type="skip_cleaning",
+                    content="Skip routine cleaning today",
+                    duration="today",
+                    source_excerpt="no limpiar la habitación hoy",
+                )
+            ],
+        ),
+    )
+    assert not spanish.needs_review
+    assert spanish.tasks[0].quantity == 2
+
+    french = validate_and_normalize_extraction(
+        "Bonjour, deux serviettes s'il vous plaît.",
+        AIExtractionResult(
+            tasks=[
+                ExtractedTask(
+                    type="amenity_delivery",
+                    description="Deliver serviettes",
+                    quantity=2,
+                    source_excerpt="deux serviettes",
+                )
+            ]
+        ),
+    )
+    assert not french.needs_review
+    assert french.tasks[0].quantity == 2
+
+
+def test_negation_and_contradictory_instructions_escalate_to_review() -> None:
+    negated_task = validate_and_normalize_extraction(
+        "Please do not deliver extra towels today.",
+        AIExtractionResult(
+            tasks=[
+                ExtractedTask(
+                    type="amenity_delivery",
+                    description="Deliver extra towels",
+                    quantity=None,
+                    source_excerpt="extra towels",
+                )
+            ]
+        ),
+    )
+    assert negated_task.needs_review
+
+    negated_skip = validate_and_normalize_extraction(
+        "Please don't skip cleaning today, we want service.",
+        AIExtractionResult(
+            notes=[
+                ExtractedNote(
+                    type="skip_cleaning",
+                    content="Skip cleaning today",
+                    duration="today",
+                    source_excerpt="skip cleaning today",
+                )
+            ]
+        ),
+    )
+    assert negated_skip.needs_review
+
+    contradictory = validate_and_normalize_extraction(
+        "Please skip cleaning today, and also come refresh our room now.",
+        AIExtractionResult(
+            tasks=[
+                ExtractedTask(
+                    type="stayover_cleaning",
+                    description="Refresh room",
+                    quantity=None,
+                    source_excerpt="refresh our room",
+                )
+            ],
+            notes=[
+                ExtractedNote(
+                    type="skip_cleaning",
+                    content="Skip cleaning today",
+                    duration="today",
+                    source_excerpt="skip cleaning today",
+                )
+            ],
+        ),
+    )
+    assert contradictory.needs_review
+
+
+def test_mixed_supported_and_unsupported_requests_escalate_without_silent_drop() -> None:
+    mixed_with_unhandled = validate_and_normalize_extraction(
+        "Please bring 2 towels and extend our checkout to 4pm.",
+        AIExtractionResult(
+            tasks=[
+                ExtractedTask(
+                    type="amenity_delivery",
+                    description="Deliver towels",
+                    quantity=2,
+                    source_excerpt="2 towels",
+                )
+            ],
+            unhandled_clauses=["extend our checkout to 4pm"],
+            needs_review=False,
+        ),
+    )
+    assert mixed_with_unhandled.needs_review
+    assert "4pm" in (mixed_with_unhandled.review_reason or "")
+
+    # Even if model failed to populate unhandled_clauses on an unsupported AC ask, escalate safely
+    mixed_model_dropped = validate_and_normalize_extraction(
+        "Could you bring 2 extra pillows and fix the AC?",
+        AIExtractionResult(
+            tasks=[
+                ExtractedTask(
+                    type="amenity_delivery",
+                    description="Deliver extra pillows",
+                    quantity=2,
+                    source_excerpt="2 extra pillows",
+                )
+            ],
+            needs_review=False,
+        ),
+    )
+    assert mixed_model_dropped.needs_review
+
+    # Model-provided explanation is preserved when already flagged needs_review=True
+    mixed_flagged = validate_and_normalize_extraction(
+        "Could we get more hangers later today and someone to check the AC?",
+        AIExtractionResult(
+            tasks=[
+                ExtractedTask(
+                    type="amenity_delivery",
+                    description="Deliver extra hangers",
+                    quantity=None,
+                    source_excerpt="more hangers",
+                )
+            ],
+            unhandled_clauses=["someone to check the AC"],
+            needs_review=True,
+            review_reason="Contains unsupported AC maintenance request",
+        ),
+    )
+    assert mixed_flagged.needs_review
+    assert mixed_flagged.review_reason == "Contains unsupported AC maintenance request"

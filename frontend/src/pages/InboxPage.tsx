@@ -35,6 +35,7 @@ export function InboxPage() {
           <Button
             variant="outline"
             size="sm"
+            className="min-h-10"
             aria-label="Refresh inbox"
             onClick={() => void requestsQuery.refetch()}
             disabled={requestsQuery.isFetching}
@@ -115,7 +116,10 @@ export function InboxPage() {
         ) : (
           <div className="space-y-3">
             {requests.map((req) => (
-              <RequestReviewCard key={req.id} request={req} />
+              <RequestReviewCard
+                key={`${req.id}-${req.status}-${req.processed_at ?? "pending"}`}
+                request={req}
+              />
             ))}
           </div>
         )}

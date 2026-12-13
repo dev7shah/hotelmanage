@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, RefreshCw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { AppHeader } from "@/components/AppHeader";
 import { StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DemoResetDialog } from "@/features/demo/DemoResetDialog";
 import { RoomCard } from "@/features/rooms/RoomCard";
 import { RoomDetailSheet } from "@/features/rooms/RoomDetailSheet";
 import { ApiError, fetchCleaners, fetchRooms } from "@/lib/api";
@@ -25,12 +26,22 @@ export function BoardPage() {
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>("all");
   const [cleanerFilter, setCleanerFilter] = useState<string>("all");
+  const [slowWakeup, setSlowWakeup] = useState(false);
 
   const roomsQuery = useQuery({
     queryKey: ["rooms"],
     queryFn: () => fetchRooms(),
     refetchInterval: 30_000,
   });
+
+  useEffect(() => {
+    if (!roomsQuery.isPending) {
+      setSlowWakeup(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowWakeup(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, [roomsQuery.isPending]);
 
   const cleanersQuery = useQuery({
     queryKey: ["cleaners"],
@@ -75,55 +86,41 @@ export function BoardPage() {
     <div className="min-h-screen w-full overflow-x-hidden bg-[#FAF9F7]">
       <AppHeader
         rightActions={
-          <>
-            <label htmlFor="cleaner-filter" className="sr-only">
-              Filter by cleaner
-            </label>
-            <select
-              id="cleaner-filter"
-              value={cleanerFilter}
-              onChange={(e) => setCleanerFilter(e.target.value)}
-              className="h-9 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] px-2.5 text-xs font-medium text-zinc-800 focus:border-zinc-900 focus:outline-none"
-            >
-              <option value="all">All staff</option>
-              <option value="unassigned">Unassigned dirty</option>
-              {cleaners.map((c) => (
-                <option key={c.id} value={String(c.id)}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="Refresh board"
-              onClick={() => void roomsQuery.refetch()}
-              disabled={roomsQuery.isFetching}
-            >
-              <RefreshCw
-                className={cn("h-3.5 w-3.5", roomsQuery.isFetching && "animate-spin")}
-              />
-              <span className="hidden sm:inline">Refresh</span>
-            </Button>
-          </>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-10"
+            aria-label="Refresh board"
+            onClick={() => void roomsQuery.refetch()}
+            disabled={roomsQuery.isFetching}
+          >
+            <RefreshCw
+              className={cn("h-3.5 w-3.5", roomsQuery.isFetching && "animate-spin")}
+            />
+            <span className="hidden sm:inline">Refresh</span>
+          </Button>
         }
         subBar={
           <div className="border-t border-[#EFECE6] bg-white px-3 py-2 lg:hidden">
-            <div className="flex items-center gap-1.5" role="tablist" aria-label="Room statuses">
+            <div
+              className="flex items-center gap-1 overflow-x-auto"
+              role="tablist"
+              aria-label="Room statuses"
+            >
               <button
                 type="button"
                 role="tab"
                 aria-selected={mobileTab === "all"}
                 onClick={() => setMobileTab("all")}
                 className={cn(
-                  "min-h-10 shrink-0 rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors",
+                  "inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors",
                   mobileTab === "all"
                     ? "bg-[#18181B] text-white"
                     : "bg-[#F3F1ED] text-zinc-700 hover:bg-[#E7E4DD]",
                 )}
               >
-                All ({filteredRooms.length})
+                <span>All</span>
+                <span className="opacity-75">{filteredRooms.length}</span>
               </button>
               {STATUS_ORDER.map((status) => (
                 <button
@@ -133,16 +130,15 @@ export function BoardPage() {
                   aria-selected={mobileTab === status}
                   onClick={() => setMobileTab(status)}
                   className={cn(
-                    "flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap tabular-nums transition-colors",
+                    "inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium whitespace-nowrap tabular-nums transition-colors",
                     mobileTab === status
                       ? "bg-[#18181B] text-white"
                       : "bg-[#F3F1ED] text-zinc-700 hover:bg-[#E7E4DD]",
                   )}
                 >
                   <StatusDot status={status} />
-                  <span>
-                    {STATUS_LABELS[status]} ({grouped[status].length})
-                  </span>
+                  <span>{STATUS_LABELS[status]}</span>
+                  <span className="opacity-75">{grouped[status].length}</span>
                 </button>
               ))}
             </div>
@@ -150,7 +146,37 @@ export function BoardPage() {
         }
       />
 
-      <main className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:py-6">
+      <main className="mx-auto max-w-7xl px-3 py-4 sm:px-6 lg:py-6">
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial">
+            <label htmlFor="cleaner-filter" className="sr-only">
+              Filter by cleaner
+            </label>
+            <select
+              id="cleaner-filter"
+              value={cleanerFilter}
+              onChange={(e) => setCleanerFilter(e.target.value)}
+              className="min-h-10 w-full max-w-[220px] rounded-lg border border-[#E6E4DE] bg-white px-3 text-xs font-medium text-zinc-800 focus:border-zinc-900 focus:outline-none sm:w-48"
+            >
+              <option value="all">All staff</option>
+              <option value="unassigned">Unassigned dirty</option>
+              {cleaners.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <DemoResetDialog
+            onResetComplete={() => {
+              setSelectedRoomId(null);
+              setCleanerFilter("all");
+              setMobileTab("all");
+            }}
+          />
+        </div>
+
         {/* Error state */}
         {roomsQuery.isError ? (
           <div
@@ -176,19 +202,26 @@ export function BoardPage() {
           </div>
         ) : roomsQuery.isPending ? (
           /* Loading skeletons */
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            {STATUS_ORDER.map((status) => (
-              <div
-                key={status}
-                className="rounded-2xl border border-[#E6E4DE] bg-[#F3F1ED] p-3"
-              >
-                <div className="mb-3 h-5 w-28 animate-pulse rounded bg-zinc-300/60" />
-                <div className="space-y-2.5">
-                  <div className="h-24 animate-pulse rounded-xl bg-white" />
-                  <div className="h-24 animate-pulse rounded-xl bg-white" />
+          <div className="space-y-3">
+            {slowWakeup ? (
+              <p className="text-center text-xs text-zinc-500">
+                Waking housekeeping server...
+              </p>
+            ) : null}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {STATUS_ORDER.map((status) => (
+                <div
+                  key={status}
+                  className="rounded-2xl border border-[#E6E4DE] bg-[#F3F1ED] p-3"
+                >
+                  <div className="mb-3 h-5 w-28 animate-pulse rounded bg-zinc-300/60" />
+                  <div className="space-y-2.5">
+                    <div className="h-24 animate-pulse rounded-xl bg-white" />
+                    <div className="h-24 animate-pulse rounded-xl bg-white" />
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         ) : filteredRooms.length === 0 ? (
           /* Empty filter state */

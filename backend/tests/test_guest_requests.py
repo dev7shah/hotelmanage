@@ -549,3 +549,129 @@ def test_human_resolution_racing_ai_and_interrupted_recovery_threshold(
     # Room unresolved_request_count includes only the interrupted (>=30s) request, not fresh <30s
     r109_summary = client.get(f"/api/v1/rooms/{r109['id']}").json()
     assert r109_summary["unresolved_request_count"] == 1
+
+
+def test_rate_limiter_ignores_untrusted_x_forwarded_for_and_honors_trusted_proxy(
+    client: TestClient,
+) -> None:
+    rooms = client.get("/api/v1/rooms").json()
+    r101 = _room_by_number(rooms, "101")
+
+    stub = StubExtractor(
+        lambda msg: AIExtractionResult(
+            tasks=[
+                ExtractedTask(
+                    type="amenity_delivery",
+                    description="Deliver extra towels",
+                    quantity=None,
+                    source_excerpt="extra towels",
+                )
+            ]
+        )
+    )
+    app.dependency_overrides[get_extractor] = lambda: stub
+
+    limiter = get_rate_limiter()
+    limiter.per_minute_limit = 2
+    limiter.reset()
+
+    settings = get_settings()
+    original_trust = settings.trust_proxy_headers
+    try:
+        # 1. Default trust_proxy_headers=False: changing X-Forwarded-For cannot bypass IP limit
+        settings.trust_proxy_headers = False
+        for i, spoofed_ip in enumerate(["198.51.100.1", "198.51.100.2"]):
+            r = client.post(
+                "/api/v1/guest-requests",
+                headers={"X-Forwarded-For": spoofed_ip},
+                json={"room_id": r101["id"], "message": f"extra towels {i}"},
+            )
+            assert r.status_code == 201
+
+        blocked = client.post(
+            "/api/v1/guest-requests",
+            headers={"X-Forwarded-For": "198.51.100.3"},
+            json={"room_id": r101["id"], "message": "extra towels 3"},
+        )
+        assert blocked.status_code == 429
+
+        # 2. Behind a trusted proxy, _client_ip extracts the rightmost untrusted IP;
+        #    untrusted peers still cannot spoof X-Forwarded-For even when enabled.
+        from starlette.requests import Request as StarletteRequest
+
+        from app.api.requests import _client_ip
+
+        settings.trust_proxy_headers = True
+        trusted_req_1 = StarletteRequest(
+            {
+                "type": "http",
+                "client": ("10.0.1.5", 12345),
+                "headers": [(b"x-forwarded-for", b"1.1.1.1, 203.0.113.50")],
+            }
+        )
+        trusted_req_2 = StarletteRequest(
+            {
+                "type": "http",
+                "client": ("10.0.1.5", 12346),
+                "headers": [(b"x-forwarded-for", b"9.9.9.9, 203.0.113.50, 10.0.2.9")],
+            }
+        )
+        untrusted_peer_req = StarletteRequest(
+            {
+                "type": "http",
+                "client": ("198.51.100.99", 54321),
+                "headers": [(b"x-forwarded-for", b"203.0.113.77")],
+            }
+        )
+        assert _client_ip(trusted_req_1, settings) == "203.0.113.50"
+        assert _client_ip(trusted_req_2, settings) == "203.0.113.50"
+        assert _client_ip(untrusted_peer_req, settings) == "198.51.100.99"
+    finally:
+        settings.trust_proxy_headers = original_trust
+        limiter.per_minute_limit = 15
+        limiter.reset()
+
+
+def test_gemini_extractor_enforces_http_timeout_against_slow_endpoint() -> None:
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from app.ai.extractor import GeminiExtractor
+
+    release_event = threading.Event()
+
+    class SlowHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            release_event.wait(timeout=2.0)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), SlowHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        extractor = GeminiExtractor(
+            api_key="test-key",
+            model="gemini-3.6-flash",
+            timeout_seconds=0.15,
+            base_url=f"http://127.0.0.1:{port}",
+        )
+        start = time.monotonic()
+        try:
+            extractor.extract("Need 2 extra towels")
+            raise AssertionError("Expected ExtractionTimeoutError")
+        except ExtractionTimeoutError:
+            elapsed = time.monotonic() - start
+            # Should fail near ~0.15s with single attempt, nowhere near multi-second retry
+            assert elapsed < 1.2
+    finally:
+        release_event.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)

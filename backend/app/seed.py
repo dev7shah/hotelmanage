@@ -227,8 +227,12 @@ def seed_if_empty(session: Session) -> bool:
 
 
 def reset_and_seed(session: Session) -> None:
-    """Lock all rooms in id order, clear mutable demo state, and re-seed transactionally."""
-    # Acquire row locks on all rooms deterministically so concurrent mutations serialize cleanly
+    """Serialize resets, lock all rooms in id order, clear mutable demo state, and re-seed."""
+    # Serialize concurrent resets so PostgreSQL READ COMMITTED EPQ cannot skip newly inserted rows.
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        session.execute(select(func.pg_advisory_xact_lock(72839104)))
+
+    # Acquire row locks on all rooms deterministically so concurrent mutations serialize cleanly.
     session.scalars(select(Room).order_by(Room.id).with_for_update()).all()
 
     session.execute(delete(BookingEvent))

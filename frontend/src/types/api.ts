@@ -157,3 +157,10 @@ export interface GuestRequestResolvePayload {
   notes?: ResolveNoteInput[];
   resolution_note?: string | null;
 }
+
+export interface DemoResetResponse {
+  status: "reset";
+  rooms_seeded: number;
+  cleaners_seeded: number;
+  reset_at: string;
+}

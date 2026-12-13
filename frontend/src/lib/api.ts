@@ -1,5 +1,6 @@
 import type {
   Cleaner,
+  DemoResetResponse,
   GuestRequest,
   GuestRequestCreatePayload,
   GuestRequestResolvePayload,
@@ -125,5 +126,12 @@ export function resolveGuestRequest(
   return requestJson<GuestRequest>(`/api/v1/guest-requests/${requestId}/resolve`, {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export function resetDemoData(): Promise<DemoResetResponse> {
+  return requestJson<DemoResetResponse>("/api/v1/demo/reset", {
+    method: "POST",
+    body: JSON.stringify({ confirm: true }),
   });
 }

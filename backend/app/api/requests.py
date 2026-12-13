@@ -1,3 +1,4 @@
+import ipaddress
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -14,11 +15,43 @@ from app.services import requests as request_service
 router = APIRouter(prefix="/api/v1/guest-requests", tags=["guest-requests"])
 
 
-def _client_ip(request: Request) -> str:
+def _parse_ip(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(raw.strip())
+    except ValueError:
+        return None
+
+
+def _is_trusted_proxy(
+    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    settings: Settings,
+) -> bool:
+    return any(ip_obj in net for net in settings.trusted_proxy_networks)
+
+
+def _client_ip(request: Request, settings: Settings) -> str:
+    """Resolve client IP without trusting unverified client-supplied forwarding headers."""
+    peer_host = request.client.host if request.client else "unknown"
+    if not settings.trust_proxy_headers:
+        return peer_host
+
+    peer_ip = _parse_ip(peer_host)
+    if peer_ip is None or not _is_trusted_proxy(peer_ip, settings):
+        return peer_host
+
     forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    if not forwarded:
+        return peer_host
+
+    # Walk right-to-left so spoofed leftmost values added by a client cannot bypass limits.
+    for entry in reversed(forwarded.split(",")):
+        parsed = _parse_ip(entry)
+        if parsed is None:
+            return peer_host
+        if not _is_trusted_proxy(parsed, settings):
+            return str(parsed)
+
+    return peer_host
 
 
 @router.post("", response_model=GuestRequestOut, status_code=status.HTTP_201_CREATED)
@@ -37,7 +70,7 @@ def submit_guest_request(
         extractor=extractor,
         rate_limiter=rate_limiter,
         settings=settings,
-        client_ip=_client_ip(request),
+        client_ip=_client_ip(request, settings),
     )
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
     return result
