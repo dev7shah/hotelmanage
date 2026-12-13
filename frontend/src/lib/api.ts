@@ -1,0 +1,97 @@
+import type {
+  Cleaner,
+  RoomDetail,
+  RoomStatus,
+  RoomSummary,
+  Task,
+  TaskCompleteResponse,
+} from "@/types/api";
+
+const API_BASE = (import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...init?.headers,
+      },
+    });
+
+    if (!res.ok) {
+      let detail = `Request failed (${res.status})`;
+      let code = "REQUEST_FAILED";
+      try {
+        const body = (await res.json()) as { detail?: string; code?: string };
+        if (typeof body.detail === "string") detail = body.detail;
+        if (typeof body.code === "string") code = body.code;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      throw new ApiError(res.status, code, detail);
+    }
+
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(504, "TIMEOUT", "Server took too long to respond. Please retry.");
+    }
+    throw new ApiError(
+      503,
+      "NETWORK_ERROR",
+      "Unable to reach the housekeeping server. Check your connection and retry.",
+    );
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+export function fetchRooms(status?: RoomStatus): Promise<RoomSummary[]> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return requestJson<RoomSummary[]>(`/api/v1/rooms${qs}`);
+}
+
+export function fetchRoomDetail(roomId: number): Promise<RoomDetail> {
+  return requestJson<RoomDetail>(`/api/v1/rooms/${roomId}`);
+}
+
+export function fetchCleaners(): Promise<Cleaner[]> {
+  return requestJson<Cleaner[]>("/api/v1/cleaners");
+}
+
+export function checkoutRoom(roomId: number): Promise<RoomSummary> {
+  return requestJson<RoomSummary>(`/api/v1/rooms/${roomId}/checkout`, {
+    method: "POST",
+  });
+}
+
+export function assignTaskCleaner(taskId: number, cleanerId: number | null): Promise<Task> {
+  return requestJson<Task>(`/api/v1/tasks/${taskId}/assignment`, {
+    method: "PATCH",
+    body: JSON.stringify({ cleaner_id: cleanerId }),
+  });
+}
+
+export function completeTask(taskId: number): Promise<TaskCompleteResponse> {
+  return requestJson<TaskCompleteResponse>(`/api/v1/tasks/${taskId}/complete`, {
+    method: "POST",
+  });
+}

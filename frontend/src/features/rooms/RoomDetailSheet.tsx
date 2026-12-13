@@ -1,0 +1,377 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, Check, CheckCircle2, Clock, User } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { StatusBadge, Tag } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ResponsiveSheet } from "@/components/ui/sheet";
+import {
+  ApiError,
+  assignTaskCleaner,
+  checkoutRoom,
+  completeTask,
+  fetchRoomDetail,
+} from "@/lib/api";
+import { formatArrivalLabel, formatRelativeAge } from "@/lib/utils";
+import type { Cleaner, RoomDetail, RoomSummary, Task } from "@/types/api";
+
+interface RoomDetailSheetProps {
+  room: RoomSummary | null;
+  cleaners: Cleaner[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export function RoomDetailSheet({ room, cleaners, open, onOpenChange }: RoomDetailSheetProps) {
+  const queryClient = useQueryClient();
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  const roomId = room?.id ?? null;
+
+  useEffect(() => {
+    setActionError(null);
+    setActionNotice(null);
+  }, [roomId, open]);
+
+  const detailQuery = useQuery<RoomDetail>({
+    queryKey: ["room", roomId],
+    queryFn: () => fetchRoomDetail(roomId!),
+    enabled: open && roomId !== null,
+    placeholderData: room ? { ...room, tasks: room.pending_tasks } : undefined,
+  });
+
+  const currentRoom = detailQuery.data ?? (room ? { ...room, tasks: room.pending_tasks } : null);
+
+  async function syncRoomCaches(targetRoomId: number) {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["rooms"] }),
+      queryClient.invalidateQueries({ queryKey: ["room", targetRoomId] }),
+    ]);
+  }
+
+  function handleMutationError(err: unknown) {
+    const message = err instanceof ApiError ? err.message : "Action failed. Please try again.";
+    setActionError(message);
+    setActionNotice(null);
+    if (roomId !== null) {
+      void syncRoomCaches(roomId);
+    }
+  }
+
+  const checkoutMutation = useMutation({
+    mutationFn: (id: number) => checkoutRoom(id),
+    onSuccess: async (updated) => {
+      setActionError(null);
+      setActionNotice(`Room ${updated.number} checked out and marked dirty.`);
+      await syncRoomCaches(updated.id);
+    },
+    onError: handleMutationError,
+  });
+
+  const assignMutation = useMutation({
+    mutationFn: ({ taskId, cleanerId }: { taskId: number; cleanerId: number | null }) =>
+      assignTaskCleaner(taskId, cleanerId),
+    onSuccess: async (updatedTask) => {
+      setActionError(null);
+      setActionNotice(
+        updatedTask.assigned_cleaner_name
+          ? `Assigned to ${updatedTask.assigned_cleaner_name}.`
+          : "Cleaner unassigned.",
+      );
+      await syncRoomCaches(updatedTask.room_id);
+    },
+    onError: handleMutationError,
+  });
+
+  const completeMutation = useMutation({
+    mutationFn: (taskId: number) => completeTask(taskId),
+    onSuccess: async (res) => {
+      setActionError(null);
+      setActionNotice(
+        res.task.type === "turnover_cleaning"
+          ? `Room ${res.room_number} marked cleaned and ready.`
+          : `Completed "${res.task.description}".`,
+      );
+      await syncRoomCaches(res.task.room_id);
+    },
+    onError: handleMutationError,
+  });
+
+  const isMutating =
+    checkoutMutation.isPending || assignMutation.isPending || completeMutation.isPending;
+
+  if (!currentRoom) {
+    return null;
+  }
+
+  const arrival = formatArrivalLabel(currentRoom.next_arrival_at);
+  const turnoverTask = currentRoom.active_turnover_task;
+  const pendingServiceTasks = currentRoom.pending_tasks.filter(
+    (t) => t.type !== "turnover_cleaning",
+  );
+  const pastTasks = (currentRoom.tasks ?? []).filter((t) => t.status !== "pending");
+
+  return (
+    <ResponsiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Room ${currentRoom.number}`}
+      description={currentRoom.room_type}
+    >
+      <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        {/* Status & Arrival row */}
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={currentRoom.status} />
+          {arrival ? (
+            <Tag tone={arrival.isToday ? "amber" : "neutral"}>
+              <Clock className="h-3 w-3" />
+              {arrival.text}
+            </Tag>
+          ) : null}
+          {currentRoom.unresolved_request_count > 0 ? (
+            <Tag tone="amber">
+              {currentRoom.unresolved_request_count} awaiting review
+            </Tag>
+          ) : null}
+        </div>
+
+        {/* Action feedback / errors */}
+        {actionError ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+        ) : null}
+
+        {actionNotice ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{actionNotice}</span>
+          </div>
+        ) : null}
+
+        {/* Active guest preferences */}
+        {currentRoom.active_notes.length > 0 ? (
+          <section className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              Guest Preferences
+            </h3>
+            <div className="space-y-2">
+              {currentRoom.active_notes.map((note) => (
+                <div
+                  key={note.id}
+                  className="rounded-xl border border-[#EDE9DF] bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-zinc-800"
+                >
+                  <p className="font-medium">{note.content}</p>
+                  {note.valid_until ? (
+                    <p className="mt-0.5 text-xs text-zinc-500">Applies today</p>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {/* Cleaner assignment for dirty turnover task */}
+        {currentRoom.status === "dirty" && turnoverTask ? (
+          <section className="space-y-2">
+            <label
+              htmlFor="turnover-cleaner-select"
+              className="block text-xs font-semibold uppercase tracking-wide text-zinc-500"
+            >
+              Assigned Cleaner
+            </label>
+            <div className="relative">
+              <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+              <select
+                id="turnover-cleaner-select"
+                value={turnoverTask.assigned_cleaner_id ?? ""}
+                disabled={isMutating}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  assignMutation.mutate({
+                    taskId: turnoverTask.id,
+                    cleanerId: raw === "" ? null : Number(raw),
+                  });
+                }}
+                className="min-h-11 w-full rounded-xl border border-[#E6E4DE] bg-white pr-4 pl-10 text-sm font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none disabled:bg-zinc-50 disabled:text-zinc-500"
+              >
+                <option value="">Unassigned</option>
+                {cleaners.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-xs text-zinc-500">
+              Turnover task opened {formatRelativeAge(turnoverTask.created_at)}.
+            </p>
+          </section>
+        ) : null}
+
+        {/* Pending service tasks */}
+        <section className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            Pending Tasks
+          </h3>
+          {currentRoom.pending_tasks.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[#E6E4DE] px-3.5 py-4 text-center text-xs text-zinc-500">
+              No pending tasks for this room.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {turnoverTask ? (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-[#FFFBEB] px-3.5 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-zinc-900">{turnoverTask.description}</p>
+                    <p className="mt-0.5 text-xs text-amber-800">
+                      Completing marks room Ready
+                    </p>
+                  </div>
+                  <Tag tone="amber">Open</Tag>
+                </div>
+              ) : null}
+
+              {pendingServiceTasks.map((task) => (
+                <ServiceTaskRow
+                  key={task.id}
+                  task={task}
+                  cleaners={cleaners}
+                  disabled={isMutating}
+                  onAssign={(cleanerId) =>
+                    assignMutation.mutate({ taskId: task.id, cleanerId })
+                  }
+                  onComplete={() => completeMutation.mutate(task.id)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Recent completed/cancelled tasks */}
+        {pastTasks.length > 0 ? (
+          <section className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              Recent History
+            </h3>
+            <div className="space-y-1.5">
+              {pastTasks.slice(0, 5).map((task) => (
+                <div
+                  key={task.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[#EFECE6] bg-[#FAF9F7] px-3 py-2 text-xs text-zinc-600"
+                >
+                  <span className="truncate">
+                    {task.quantity ? `${task.quantity}x ` : ""}
+                    {task.description}
+                  </span>
+                  <span className="shrink-0 capitalize text-zinc-500">{task.status}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+      </div>
+
+      {/* Sticky primary action footer */}
+      <div className="border-t border-[#E6E4DE] bg-[#FAF9F7] px-5 py-3.5">
+        {currentRoom.status === "occupied" ? (
+          <Button
+            variant="primary"
+            size="lg"
+            className="w-full"
+            disabled={isMutating}
+            onClick={() => checkoutMutation.mutate(currentRoom.id)}
+          >
+            {checkoutMutation.isPending ? "Checking out..." : "Check out guest"}
+          </Button>
+        ) : null}
+
+        {currentRoom.status === "dirty" && turnoverTask ? (
+          <Button
+            variant="success"
+            size="lg"
+            className="w-full"
+            disabled={isMutating}
+            onClick={() => completeMutation.mutate(turnoverTask.id)}
+          >
+            {completeMutation.isPending ? "Marking cleaned..." : "Mark cleaned"}
+          </Button>
+        ) : null}
+
+        {currentRoom.status === "ready" ? (
+          <p className="py-1 text-center text-xs font-medium text-[#166534]">
+            Room is clean and ready for arrival.
+          </p>
+        ) : null}
+      </div>
+    </ResponsiveSheet>
+  );
+}
+
+function ServiceTaskRow({
+  task,
+  cleaners,
+  disabled,
+  onAssign,
+  onComplete,
+}: {
+  task: Task;
+  cleaners: Cleaner[];
+  disabled: boolean;
+  onAssign: (cleanerId: number | null) => void;
+  onComplete: () => void;
+}) {
+  return (
+    <div className="space-y-2.5 rounded-xl border border-[#E6E4DE] bg-white p-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-zinc-900">
+            {task.quantity ? `${task.quantity}x ` : ""}
+            {task.description}
+          </p>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Service request · {formatRelativeAge(task.created_at)}
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="min-h-10 shrink-0 px-3"
+          disabled={disabled}
+          onClick={onComplete}
+        >
+          <Check className="h-3.5 w-3.5" />
+          Mark done
+        </Button>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <label htmlFor={`service-cleaner-${task.id}`} className="text-xs text-zinc-500">
+          Assigned:
+        </label>
+        <select
+          id={`service-cleaner-${task.id}`}
+          value={task.assigned_cleaner_id ?? ""}
+          disabled={disabled}
+          onChange={(e) => onAssign(e.target.value === "" ? null : Number(e.target.value))}
+          className="h-9 flex-1 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] px-2.5 text-xs font-medium text-zinc-800 focus:border-zinc-900 focus:outline-none disabled:opacity-50"
+        >
+          <option value="">Unassigned</option>
+          {cleaners.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}

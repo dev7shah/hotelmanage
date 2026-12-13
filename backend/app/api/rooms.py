@@ -1,0 +1,29 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import RoomStatus
+from app.schemas import RoomDetailOut, RoomSummaryOut
+from app.services import rooms as room_service
+
+router = APIRouter(prefix="/api/v1/rooms", tags=["rooms"])
+
+
+@router.get("", response_model=list[RoomSummaryOut])
+def get_rooms(
+    db: Annotated[Session, Depends(get_db)],
+    status: Annotated[RoomStatus | None, Query()] = None,
+) -> list[RoomSummaryOut]:
+    return room_service.list_rooms(db, status=status)
+
+
+@router.get("/{room_id}", response_model=RoomDetailOut)
+def get_room_detail(room_id: int, db: Annotated[Session, Depends(get_db)]) -> RoomDetailOut:
+    return room_service.get_room_detail(db, room_id=room_id)
+
+
+@router.post("/{room_id}/checkout", response_model=RoomSummaryOut)
+def checkout_room(room_id: int, db: Annotated[Session, Depends(get_db)]) -> RoomSummaryOut:
+    return room_service.checkout_room(db, room_id=room_id)
