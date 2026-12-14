@@ -1,6 +1,6 @@
 # Butler Housekeeping Board
 
-A small hotel housekeeping board with room checkout, cleaner assignment, cleaning completion, and one AI feature. The guest demo accepts a typed request. Valid housekeeping tasks and notes reach the board, and unclear requests or provider failures go to the staff inbox.
+A small hotel housekeeping board with room checkout, cleaner assignment, cleaning completion, and one AI feature. The guest demo accepts typed requests in English. Valid housekeeping tasks and notes reach the board, and unclear requests or provider failures go to the staff inbox.
 
 ## Run locally
 
@@ -30,6 +30,26 @@ npm run dev
 Open http://127.0.0.1:5173/. The local launcher listens on loopback and requires a local database. The regular API entry point always checks the reviewer key, including when started on a developer's machine.
 
 On the hosted demo, the full reviewer URL opens the Board, Inbox, and Guest demo without an account or setup. Everyone with that link shares one fictional hotel and can see each other's changes. The front end reads the key from the URL fragment, stores it in the current tab, and sends it in the Authorization header. Share the full link privately with reviewers. The booking endpoint uses a separate server-side key.
+
+## Cloudflare Workers AI
+
+From your Cloudflare dashboard, open **Workers AI → Use REST API**. Create a Workers AI API token for your account and copy the Account ID. Keep the account on Workers Free for the demo. [Cloudflare REST setup](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) · [Free allowance](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+
+Set these in the ignored `backend/.env` file for local use or in the Render backend environment for hosting.
+
+```dotenv
+CLOUDFLARE_ACCOUNT_ID=your-account-id
+CLOUDFLARE_API_TOKEN=your-workers-ai-token
+CLOUDFLARE_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
+```
+
+From `backend/`, run the assignment's mixed request once before running the wider eval.
+
+```sh
+uv run --no-sync python -m scripts.eval_ai --case required_mixed_request
+```
+
+The backend sends the guest message and extraction schema to Workers AI. It validates the response and checks that tasks and notes are grounded in the message before saving them. Provider errors or unclear outputs leave the original message in the Inbox for review. Cloudflare has a 25-second total request deadline, and the browser allows 35 seconds for a receipt. Retrying the same draft in the same tab reuses the submission ID. Restart the backend after changing its environment.
 
 ## Demo
 

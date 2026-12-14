@@ -5,39 +5,102 @@ import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { ApiError, fetchGuestDemoRoom, submitGuestRequest } from "@/lib/api";
+import type { GuestRequestPayload } from "@/types/api";
+
+const draftKey = "butler.guest-request-draft";
+type PendingRequest = GuestRequestPayload & { external_message_id: string };
+
+function pendingRequest(): PendingRequest | null {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(draftKey) ?? "null") as PendingRequest | null;
+    return saved && typeof saved.room_id === "number" && typeof saved.stay_id === "string"
+      && typeof saved.message === "string" && typeof saved.external_message_id === "string"
+      ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingRequest(request: PendingRequest | null) {
+  try {
+    if (request) window.sessionStorage.setItem(draftKey, JSON.stringify(request));
+    else window.sessionStorage.removeItem(draftKey);
+  } catch {
+    // The mounted form can still retry with the same submission ID.
+  }
+}
+
+function stayChanged(error: Error) {
+  return error instanceof ApiError
+    && ["ROOM_NOT_FOUND", "ROOM_NOT_OCCUPIED", "STAY_CHANGED"].includes(error.code);
+}
+
+function submitErrorMessage(error: Error) {
+  if (stayChanged(error)) return "The guest stay changed. Check the room before sending a new request.";
+  if (error instanceof ApiError && error.code === "RATE_LIMIT_EXCEEDED") {
+    return "Housekeeping is receiving several requests. Please wait a minute and try again.";
+  }
+  return "We couldn't confirm receipt. Retry the same request to check whether it was recorded.";
+}
 
 export function GuestPage() {
   const queryClient = useQueryClient();
-  const roomQuery = useQuery({ queryKey: ["guest-demo-room"], queryFn: fetchGuestDemoRoom });
+  const roomQuery = useQuery({
+    queryKey: ["guest-demo-room"],
+    queryFn: fetchGuestDemoRoom,
+    refetchOnWindowFocus: false,
+  });
   const room = roomQuery.data;
-  const [message, setMessage] = useState("");
-  const attempt = useRef<{ stayId: string; message: string; id: string } | null>(null);
+  const [initialDraft] = useState(pendingRequest);
+  const [message, setMessage] = useState(initialDraft?.message ?? "");
+  const [notice, setNotice] = useState<string | null>(null);
+  const attempt = useRef(initialDraft);
+  const submitting = useRef(false);
+
+  function clearDraft(id: string | undefined) {
+    if (pendingRequest()?.external_message_id === id) savePendingRequest(null);
+    attempt.current = null;
+    setMessage("");
+  }
+
   const send = useMutation({
     mutationFn: submitGuestRequest,
-    onSuccess: () => {
-      setMessage("");
-      attempt.current = null;
+    onSuccess: (_, request) => {
+      clearDraft(request.external_message_id);
       void queryClient.invalidateQueries({ queryKey: ["rooms"] });
       void queryClient.invalidateQueries({ queryKey: ["room"] });
       void queryClient.invalidateQueries({ queryKey: ["guest-requests"] });
     },
-    onError: (error) => {
-      if (error instanceof ApiError && ["ROOM_NOT_FOUND", "ROOM_NOT_OCCUPIED", "STAY_CHANGED"].includes(error.code)) {
-        attempt.current = null;
+    onError: (error, request) => {
+      if (stayChanged(error)) {
+        clearDraft(request.external_message_id);
         void roomQuery.refetch();
       }
     },
+    onSettled: () => { submitting.current = false; },
   });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = message.trim();
-    if (!room || !text || send.isPending || roomQuery.isFetching) return;
-
-    if (attempt.current?.stayId !== room.stay_id || attempt.current.message !== text) {
-      attempt.current = { stayId: room.stay_id, message: text, id: crypto.randomUUID() };
+    if (!room || !text || submitting.current || roomQuery.isFetching) return;
+    const previous = attempt.current;
+    const sameStay = previous?.stay_id === room.stay_id && previous.room_id === room.room_id;
+    if (previous?.message === text && !sameStay) {
+      clearDraft(previous.external_message_id);
+      setNotice("The guest stay changed. Check the room before sending a new request.");
+      send.reset();
+      return;
     }
-    send.mutate({ room_id: room.room_id, stay_id: room.stay_id, message: text, external_message_id: attempt.current.id });
+
+    const request = sameStay && previous.message === text
+      ? previous
+      : { room_id: room.room_id, stay_id: room.stay_id, message: text, external_message_id: crypto.randomUUID() };
+    setNotice(null);
+    attempt.current = request;
+    savePendingRequest(request);
+    submitting.current = true;
+    send.mutate(request);
   }
 
   return (
@@ -52,7 +115,9 @@ export function GuestPage() {
           {roomQuery.isPending ? <p role="status" className="mt-4">Finding an occupied room…</p> : null}
           {roomQuery.isError ? (
             <div role="alert" className="mt-4 text-sm text-red-800">
-              <p>{roomQuery.error.message}</p>
+              <p>{roomQuery.error instanceof ApiError && roomQuery.error.code === "NO_GUEST_ROOM"
+                ? "No demo room has an active guest right now."
+                : "We couldn't load your room. Please try again."}</p>
               <Button variant="outline" className="mt-2" onClick={() => void roomQuery.refetch()}>Try again</Button>
             </div>
           ) : null}
@@ -63,20 +128,29 @@ export function GuestPage() {
               <textarea
                 id="guest-message" rows={4} maxLength={1000} value={message} disabled={send.isPending}
                 placeholder="Can I have extra towels, and please skip cleaning today?"
-                onChange={(event) => { setMessage(event.target.value); send.reset(); }}
+                onChange={(event) => { setMessage(event.target.value); setNotice(null); send.reset(); }}
                 className="mt-2 w-full resize-y rounded-xl border border-[#d9c9c1] bg-white p-3 text-base"
               />
               <Button type="submit" className="mt-2" disabled={!message.trim() || send.isPending || roomQuery.isFetching}>
-                {send.isPending ? "Sending…" : "Send request"}
+                {send.isPending ? "Sending…" : send.isError && !stayChanged(send.error) ? "Retry request" : "Send request"}
               </Button>
             </form>
           ) : null}
-          {send.isError ? <p role="alert" className="mt-3 text-sm text-red-800">{send.error.message}</p> : null}
+          {send.isPending ? (
+            <p role="status" className="mt-3 text-sm text-[#65555c]">Housekeeping is receiving your request…</p>
+          ) : null}
+          {notice || send.isError ? (
+            <p role="alert" className="mt-3 text-sm text-red-800">
+              {notice ?? (send.isError ? submitErrorMessage(send.error) : null)}
+            </p>
+          ) : null}
           {send.isSuccess ? (
             <p role="status" className="mt-3 text-sm font-medium text-green-900">
-              {send.data.processing_state === "needs_review"
+              {["needs_review", "interrupted"].includes(send.data.processing_state)
                 ? "Request received. Housekeeping will review it."
-                : "Request received."}
+                : send.data.processing_state === "processing"
+                  ? "Request received. Housekeeping is processing it."
+                  : "Request received."}
             </p>
           ) : null}
         </section>

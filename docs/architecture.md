@@ -18,7 +18,7 @@ Booking updates use a unique event ID and compare `(occurred_at, event_id)` with
 
 ## Guest requests and review
 
-The API checks the stay ID and stores the original request before calling a model. The request ID makes retries safe. The model has a bounded time budget. Extraction is validated and grounded against the original message before the API writes task and note records in a second transaction. The second transaction rechecks the stay. Ambiguous, unsupported, timed-out, or invalid requests remain available for staff review. Staff can create the corresponding jobs and notes or dismiss the request with a reason. The guest sees a receipt acknowledgment. Staff task completion records the actual work.
+The API checks the stay ID and commits the original request before calling Cloudflare Workers AI. A submission ID makes retries safe. Cloudflare has a 25-second total request deadline and runs with no open database transaction. The API grounds the structured result against the original text, then rechecks the stay in a second transaction before creating tasks or notes. Ambiguous, unsupported, timed-out, or invalid requests stay in the inbox for staff review. Staff can correct suggestions or dismiss a request. The guest endpoint returns a receipt with the processing state. The browser keeps an unconfirmed draft and its submission ID in the current tab for an explicit retry.
 
 The demo prefers occupied room 101 and can choose another occupied room when needed. A request from a screen left open during checkout or reset is rejected if the stay has changed. The guest confirms any retry from the newly displayed room.
 

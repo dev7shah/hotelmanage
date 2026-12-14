@@ -316,6 +316,7 @@ export function BoardPage() {
         room={selectedRoom}
         cleaners={cleaners}
         now={now}
+        hotelFormatters={hotelFormatters}
         open={selectedRoom !== null}
         onOpenChange={(open) => {
           if (!open) setSelectedRoomId(null);

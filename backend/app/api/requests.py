@@ -15,6 +15,7 @@ from app.schemas import (
     GuestDemoRoomOut,
     GuestRequestCreateIn,
     GuestRequestOut,
+    GuestRequestReceipt,
     GuestRequestResolveIn,
 )
 from app.services import requests as request_service
@@ -42,6 +43,13 @@ def submit_guest_request(
     )
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
     return result
+
+
+@router.post("/demo", response_model=GuestRequestReceipt, status_code=status.HTTP_201_CREATED)
+def submit_guest_demo_request(
+    result: Annotated[GuestRequestOut, Depends(submit_guest_request)],
+) -> GuestRequestReceipt:
+    return GuestRequestReceipt(processing_state=result.processing_state)
 
 
 @router.get("", response_model=list[GuestRequestOut])

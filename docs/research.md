@@ -23,9 +23,8 @@ The take-home brief defines the scope: a small, mobile-friendly housekeeping boa
 
 | Product observation | How it applies to the exercise |
 | --- | --- |
-| Butler routes guest messages into trackable work with clear ownership. Staff explicitly resolve requests. | Put the assigned cleaner, open work and completion action where staff can see them on the board. [Request routing](https://heybutler.io/blog/guest-request-routing-sla-alerts) · [Request resolution](https://heybutler.io/blog/resolve-conversation-response-time-metrics) |
+| Butler routes guest messages into trackable work with clear ownership. Staff explicitly resolve requests. | Put the assigned cleaner, open work and completion action on the board. Show the guest's original message and room in the review inbox. [Request routing](https://heybutler.io/blog/guest-request-routing-sla-alerts) · [Request resolution](https://heybutler.io/blog/resolve-conversation-response-time-metrics) |
 | Butler surfaces guest preferences where staff work and carries context across shift handovers. | Show active guest notes in room details and keep them visible when the assigned cleaner changes. [Guest preferences](https://heybutler.io/blog/sandals-butler-preferences-ignored) · [Shift handover](https://heybutler.io/blog/butler-shift-handover-guest-conversations) |
-| Butler hands requests that need judgment to staff with the original conversation. | In review, show the guest’s exact message and its room alongside the staff action. [Staff handoff](https://heybutler.io/blog/multilingual-guest-answers-butler-handoff) |
 | Butler serves guests through channels including WhatsApp and web, with staff working in the Butler app. | A web form feeds the same kind of request into the housekeeping board and fits the public demo. [Butler Operations](https://heybutler.io/butler-operations) |
 
 ## Optional stretch goals

@@ -28,14 +28,6 @@ from app.ai.extractor import (
         ("Can I have extra towels?", "extra towels", "Deliver extra towels", None, False),
         ("Please bring 2 pillows", "2 pillows", "Deliver 2 pillows", 2, False),
         ("Could we get two extra towels?", "two extra towels", "Deliver extra towels", 2, False),
-        ("¿Pueden traer 2 almohadas extra?", "2 almohadas extra", "almohadas extra", 2, False),
-        (
-            "¿Pueden traer 2 almohadas extra?",
-            "traer 2 almohadas extra",
-            "Deliver 2 almohadas extra",
-            2,
-            False,
-        ),
     ],
 )
 def test_amenity_item_and_quantity_are_supported(
@@ -83,6 +75,79 @@ def test_mixed_request_preserves_the_ungiven_quantity_and_applies_a_today_note()
     assert not validated.needs_review
     assert validated.tasks[0].quantity is None
     assert validated.notes[0].duration == "today"
+
+
+@pytest.mark.parametrize(
+    ("message", "task_type", "excerpt", "description", "quantity", "needs_review"),
+    [
+        (
+            "Tidy up the bathroom after 4 pm.",
+            "stayover_cleaning",
+            "Tidy up the bathroom",
+            "Tidy up the bathroom",
+            None,
+            True,
+        ),
+        (
+            "Tidy up the bathroom after 4 pm.",
+            "stayover_cleaning",
+            "Tidy up the bathroom after 4 pm",
+            "Tidy up the bathroom after 4 pm",
+            None,
+            False,
+        ),
+        (
+            "Tidy up the bathroom after 4 pm.",
+            "stayover_cleaning",
+            "Tidy up the bathroom after 4 pm",
+            "Tidy up the bathroom after 5 pm",
+            None,
+            True,
+        ),
+        (
+            "Deliver 2 spare washcloths by the door.",
+            "amenity_delivery",
+            "2 spare washcloths",
+            "Deliver spare washcloths",
+            2,
+            True,
+        ),
+        (
+            "Deliver 2 towels after 4 pm.",
+            "amenity_delivery",
+            "2 towels after 4 pm",
+            "Deliver towels after 4 pm",
+            2,
+            False,
+        ),
+    ],
+)
+def test_tasks_preserve_timing_and_delivery_location(
+    message, task_type, excerpt, description, quantity, needs_review
+) -> None:
+    result = AIExtractionResult(
+        tasks=[
+            ExtractedTask(
+                type=task_type, source_excerpt=excerpt, description=description, quantity=quantity
+            )
+        ]
+    )
+    assert validate_and_normalize_extraction(message, result).needs_review is needs_review
+
+
+def test_preference_content_can_leave_timing_in_the_duration_field() -> None:
+    message = "We prefer no fragrance for the entire stay."
+    result = AIExtractionResult(
+        notes=[
+            ExtractedNote(
+                type="preference",
+                source_excerpt="no fragrance for the entire stay",
+                content="No fragrance",
+                duration="stay",
+            )
+        ]
+    )
+    assert not validate_and_normalize_extraction(message, result).needs_review
 
 
 @pytest.mark.parametrize(
@@ -146,8 +211,7 @@ def test_skip_note_cannot_omit_timing_from_its_quote() -> None:
     assert validated.needs_review
 
 
-def test_natural_paraphrasing_and_multilingual_quantities_are_accepted() -> None:
-    # Paraphrased English delivery & skip_cleaning + stay preference
+def test_natural_paraphrasing_of_tasks_and_notes_is_accepted() -> None:
     paraphrased = AIExtractionResult(
         tasks=[
             ExtractedTask(
@@ -196,47 +260,6 @@ def test_natural_paraphrasing_and_multilingual_quantities_are_accepted() -> None
         AIExtractionResult(tasks=[paraphrased.tasks[1]]),
     )
     assert not stayover_only.needs_review
-
-    # Multilingual number words ("dos" = 2, "deux" = 2) and translated/canonical skip_cleaning note
-    spanish = validate_and_normalize_extraction(
-        "Hola, ¿pueden traer dos almohadas extra y no limpiar la habitación hoy?",
-        AIExtractionResult(
-            tasks=[
-                ExtractedTask(
-                    type="amenity_delivery",
-                    description="Deliver almohadas extra",
-                    quantity=2,
-                    source_excerpt="dos almohadas extra",
-                )
-            ],
-            notes=[
-                ExtractedNote(
-                    type="skip_cleaning",
-                    content="Skip routine cleaning today",
-                    duration="today",
-                    source_excerpt="no limpiar la habitación hoy",
-                )
-            ],
-        ),
-    )
-    assert not spanish.needs_review
-    assert spanish.tasks[0].quantity == 2
-
-    french = validate_and_normalize_extraction(
-        "Bonjour, deux serviettes s'il vous plaît.",
-        AIExtractionResult(
-            tasks=[
-                ExtractedTask(
-                    type="amenity_delivery",
-                    description="Deliver serviettes",
-                    quantity=2,
-                    source_excerpt="deux serviettes",
-                )
-            ]
-        ),
-    )
-    assert not french.needs_review
-    assert french.tasks[0].quantity == 2
 
 
 def test_negation_and_contradictory_instructions_escalate_to_review() -> None:

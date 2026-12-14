@@ -21,11 +21,14 @@ interface RoomDetailSheetProps {
   room: RoomSummary | null;
   cleaners: Cleaner[];
   now: number;
+  hotelFormatters: { date: Intl.DateTimeFormat; time: Intl.DateTimeFormat } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function RoomDetailSheet({ room, cleaners, now, open, onOpenChange }: RoomDetailSheetProps) {
+export function RoomDetailSheet({
+  room, cleaners, now, hotelFormatters, open, onOpenChange,
+}: RoomDetailSheetProps) {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -41,6 +44,7 @@ export function RoomDetailSheet({ room, cleaners, now, open, onOpenChange }: Roo
     queryKey: ["room", roomId],
     queryFn: () => fetchRoomDetail(roomId!),
     enabled: open && roomId !== null,
+    refetchInterval: 30_000,
     placeholderData: room ? { ...room, tasks: room.pending_tasks } : undefined,
   });
 
@@ -196,7 +200,14 @@ export function RoomDetailSheet({ room, cleaners, now, open, onOpenChange }: Roo
                 >
                   <p className="[overflow-wrap:anywhere] font-medium">{note.content}</p>
                   {note.valid_until ? (
-                    <p className="mt-0.5 text-xs text-zinc-500">Applies today</p>
+                    <p className="mt-0.5 text-xs text-zinc-500">
+                      {hotelFormatters ? (
+                        <time dateTime={note.valid_until}>
+                          Until {hotelFormatters.time.format(Date.parse(note.valid_until))},{" "}
+                          {hotelFormatters.date.format(Date.parse(note.valid_until))} hotel time
+                        </time>
+                      ) : "Applies today"}
+                    </p>
                   ) : null}
                 </div>
               ))}

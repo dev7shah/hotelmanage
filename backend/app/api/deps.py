@@ -1,7 +1,7 @@
 from functools import lru_cache
 
+from app.ai.cloudflare import CloudflareExtractor
 from app.ai.extractor import ExtractorProtocol
-from app.ai.providers import build_extractor
 from app.config import get_settings
 from app.rate_limit import RequestRateLimiter
 
@@ -16,4 +16,4 @@ def get_rate_limiter() -> RequestRateLimiter:
 
 
 def get_extractor() -> ExtractorProtocol:
-    return build_extractor(get_settings())
+    return CloudflareExtractor(get_settings())

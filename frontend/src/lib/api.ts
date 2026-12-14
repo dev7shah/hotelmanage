@@ -3,6 +3,7 @@ import type {
   GuestRequest,
   GuestDemoRoom,
   GuestRequestPayload,
+  GuestRequestReceipt,
   GuestRequestResolvePayload,
   RoomDetail,
   RoomSummary,
@@ -26,12 +27,16 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<{ data: T; headers: Headers }> {
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  timeoutMs = 20_000,
+): Promise<{ data: T; headers: Headers }> {
   if (!API_BASE) {
     throw new ApiError("API_NOT_CONFIGURED", "The dashboard API URL is not configured.");
   }
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 20000);
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -132,11 +137,14 @@ export function fetchGuestDemoRoom(): Promise<GuestDemoRoom> {
   return requestJson("/api/v1/guest-requests/demo-room");
 }
 
-export function submitGuestRequest(payload: GuestRequestPayload): Promise<GuestRequest> {
-  return requestJson("/api/v1/guest-requests", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+export async function submitGuestRequest(payload: GuestRequestPayload): Promise<GuestRequestReceipt> {
+  // The backend allows 25 seconds for inference, plus time to save and return the receipt.
+  const response = await request<GuestRequestReceipt>(
+    "/api/v1/guest-requests/demo",
+    { method: "POST", body: JSON.stringify(payload) },
+    35_000,
+  );
+  return response.data;
 }
 
 export function resolveGuestRequest(

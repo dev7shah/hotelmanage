@@ -10,6 +10,7 @@ from collections.abc import Callable
 from contextlib import ExitStack, closing
 from pathlib import Path
 
+from app.ai.cloudflare import CloudflareExtractor
 from app.ai.extractor import (
     AIExtractionResult,
     ExtractionProviderError,
@@ -19,7 +20,6 @@ from app.ai.extractor import (
     validate_and_normalize_extraction,
 )
 from app.ai.prompts import SYSTEM_PROMPT, build_user_prompt
-from app.ai.providers import build_extractor
 from app.config import get_settings
 
 DATASET_PATH = Path(__file__).resolve().parents[1] / "tests" / "eval_dataset.json"
@@ -43,9 +43,10 @@ class EvalSamples:
         self.cache = cache
         self.offline = offline
         self.last_request: float | None = None
-        self.schema = AIExtractionResult.model_json_schema()
         self.live_calls = 0
         self.replays = 0
+        self.last_duration: float | None = None
+        self.replayed = False
 
     def extract(
         self, extractor: ExtractorProtocol, prompt: str, case: dict, trial: int
@@ -56,7 +57,6 @@ class EvalSamples:
                 self.model,
                 prompt,
                 build_user_prompt(case["message"]),
-                self.schema,
                 case["id"],
                 trial,
             ]
@@ -66,7 +66,10 @@ class EvalSamples:
             ).fetchone()
             if row is not None:
                 self.replays += 1
-                return AIExtractionResult.model_validate_json(row[0])
+                record = json.loads(row[0])
+                self.last_duration = record["seconds"]
+                self.replayed = True
+                return AIExtractionResult.model_validate(record["extraction"])
 
         if self.offline:
             raise MissingRecordingError(
@@ -80,13 +83,24 @@ class EvalSamples:
                 time.sleep(remaining)
         self.last_request = time.monotonic()
         self.live_calls += 1
+        self.replayed = False
+        self.last_duration = None
         response = extractor.extract(case["message"])
+        self.last_duration = time.monotonic() - self.last_request
         if self.cache is not None:
             # Save before scoring so updated validation can be tested with the raw candidate.
             with self.cache:
                 self.cache.execute(
                     "INSERT OR IGNORE INTO samples (key, response) VALUES (?, ?)",
-                    (key, response.model_dump_json()),
+                    (
+                        key,
+                        json.dumps(
+                            {
+                                "seconds": self.last_duration,
+                                "extraction": response.model_dump(mode="json"),
+                            }
+                        ),
+                    ),
                 )
         return response
 
@@ -153,12 +167,14 @@ def run_suite(
             except ExtractionValidationError as exc:
                 print(f"[ERROR] {case['id']} trial {trial + 1}: {exc}")
                 break
+            source = "replay" if samples.replayed else "live"
+            print(f"{case['id']} trial {trial + 1} ({source}, {samples.last_duration:.2f}s)")
+            print(f"  Observed {result.model_dump_json()}")
             if matches_expected(result, expected):
                 passes += 1
                 continue
             print(f"[FAIL] {case['id']} trial {trial + 1}")
             print(f"  Expected {expected.model_dump_json()}")
-            print(f"  Observed {result.model_dump_json()}")
             break
         if passes == repeats:
             print(f"[PASS] {case['id']} ({passes}/{repeats})")
@@ -248,9 +264,11 @@ def main() -> int:
         parser.error("--offline requires an existing --cache file.")
 
     settings = get_settings()
-    provider = settings.ai_provider.capitalize()
-    if not args.offline and not settings.ai_api_key.strip():
-        print(f"Set {provider.upper()}_API_KEY in the backend environment to run the eval.")
+    if not args.offline and not settings.cloudflare_api_token.get_secret_value().strip():
+        print("Set CLOUDFLARE_API_TOKEN in the backend environment to run the eval.")
+        return 1
+    if not args.offline and not settings.cloudflare_account_id.strip():
+        print("Set CLOUDFLARE_ACCOUNT_ID in the backend environment to run the eval.")
         return 1
 
     cases = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
@@ -260,10 +278,11 @@ def main() -> int:
             parser.error(f"Unknown case ID(s): {', '.join(sorted(unknown))}")
         cases = [case for case in cases if case["id"] in args.case]
 
-    def create_extractor(prompt: str) -> ExtractorProtocol:
-        return build_extractor(settings, prompt)
+    def create_extractor(prompt: str) -> CloudflareExtractor:
+        return CloudflareExtractor(settings, prompt)
 
-    print(f"Evaluating {settings.ai_model} on {provider}.")
+    default_extractor = create_extractor(SYSTEM_PROMPT)
+    print(f"Evaluating {settings.cloudflare_model} on Cloudflare.")
     with ExitStack() as stack:
         samples = None
         try:
@@ -277,14 +296,10 @@ def main() -> int:
                         "CREATE TABLE IF NOT EXISTS samples "
                         "(key TEXT PRIMARY KEY, response TEXT NOT NULL)"
                     )
-            cache_model = settings.ai_model
-            if settings.ai_provider == "groq":
-                cache_model = f"groq:{cache_model}"
-            samples = EvalSamples(cache_model, args.delay, cache, args.offline)
+            cache_config = json.dumps(default_extractor.inference_config, sort_keys=True)
+            samples = EvalSamples(cache_config, args.delay, cache, args.offline)
             if not args.tune:
-                failures = run_suite(
-                    create_extractor(SYSTEM_PROMPT), cases, repeats, samples=samples
-                )
+                failures = run_suite(default_extractor, cases, repeats, samples=samples)
                 return 1 if failures else 0
 
             practice = [case for case in cases if case["split"] == "practice"]
@@ -295,7 +310,7 @@ def main() -> int:
                 create_extractor, practice, holdout, args.attempts, repeats, samples=samples
             )
         except (ExtractionProviderError, ExtractionTimeoutError) as exc:
-            print(f"Evaluation stopped on a {provider} failure: {exc}")
+            print(f"Evaluation stopped on a Cloudflare failure: {exc}")
             return 1
         except MissingRecordingError as exc:
             print(f"Offline evaluation stopped: {exc}")
@@ -305,7 +320,7 @@ def main() -> int:
             return 1
         finally:
             if samples is not None:
-                print(f"Live {provider} calls: {samples.live_calls}. Replayed: {samples.replays}.")
+                print(f"Live Cloudflare calls: {samples.live_calls}. Replayed: {samples.replays}.")
     if candidate is None:
         print("No prompt passed all required trials.")
         return 1

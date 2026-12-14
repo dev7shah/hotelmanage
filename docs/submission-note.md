@@ -4,4 +4,4 @@ I built a mobile-first housekeeping board for a fictional ten-room hotel. Checko
 
 I chose PostgreSQL transactions for room changes and saved the guest's original message before attempting AI extraction. Failed and unclear requests stay in the staff inbox and can be resolved there. The demo uses a single reviewer link and shared fictional data, so it opens without an account.
 
-I used AI coding tools to explore implementation options, draft changes, review edge cases, and write regression tests. Live provider verification is pending. My next step is to run the mixed guest request against the configured provider on the hosted link, then use that link to record the walkthrough.
+I used AI coding tools to explore implementation options, draft changes, review edge cases, and write regression tests. I verified the mixed guest request with live Cloudflare inference through the local dashboard. My next step is to verify the hosted link and record the walkthrough.

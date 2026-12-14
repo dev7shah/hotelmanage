@@ -121,6 +121,8 @@ export interface GuestDemoRoom {
   stay_id: string;
 }
 
+export type GuestRequestReceipt = Pick<GuestRequest, "processing_state">;
+
 export interface GuestRequestPayload {
   room_id: number;
   stay_id: string;

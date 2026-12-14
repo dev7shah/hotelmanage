@@ -1,17 +1,14 @@
 import json
 import sqlite3
-from contextlib import closing, nullcontext
-from types import SimpleNamespace
+from contextlib import closing
 
-import httpx
 import pytest
-from google.genai import errors
+from pydantic import SecretStr
 
-from app.ai import extractor
+from app.ai.cloudflare import CloudflareExtractor
 from app.ai.extractor import (
     AIExtractionResult,
     ExtractionProviderError,
-    GeminiExtractor,
     validate_and_normalize_extraction,
 )
 from app.config import Settings
@@ -65,32 +62,40 @@ def test_cache_replays_distinct_trials_and_rejects_a_changed_prompt_or_model(tmp
             run_suite(OfflineExtractor(), [case], 1, samples=other_model)
 
 
-@pytest.mark.parametrize("provider", ["gemini", "groq"])
 def test_cli_records_one_selected_case_then_replays_without_an_api_key(
-    monkeypatch, tmp_path, capsys, provider
+    monkeypatch, tmp_path, capsys
 ) -> None:
     case = json.loads(DATASET_PATH.read_text())[0]
     path = tmp_path / "responses.sqlite3"
-    settings = Settings(ai_provider=provider, gemini_api_key="test", groq_api_key="test")
+    settings = Settings(
+        cloudflare_account_id="a" * 32,
+        cloudflare_api_token="test",
+    )
     calls = []
 
-    class StubExtractor:
+    class StubExtractor(CloudflareExtractor):
         def extract(self, message: str) -> AIExtractionResult:
             calls.append(message)
             return AIExtractionResult.model_validate(case["expected"])
 
-    monkeypatch.setattr(eval_ai, "build_extractor", lambda settings, prompt: StubExtractor())
+    monkeypatch.setattr(eval_ai, "CloudflareExtractor", StubExtractor)
     monkeypatch.setattr(eval_ai, "get_settings", lambda: settings)
     argv = ["eval_ai", "--case", case["id"], "--cache", str(path)]
     monkeypatch.setattr("sys.argv", argv)
     assert eval_ai.main() == 0
-    assert f"Live {provider.capitalize()} calls: 1. Replayed: 0." in capsys.readouterr().out
+    live = capsys.readouterr().out
+    assert "Live Cloudflare calls: 1. Replayed: 0." in live
+    assert "(live," in live
 
-    settings.gemini_api_key = ""
-    settings.groq_api_key = ""
+    settings.cloudflare_api_token = SecretStr("")
     monkeypatch.setattr("sys.argv", [*argv, "--offline"])
     assert eval_ai.main() == 0
-    assert f"Live {provider.capitalize()} calls: 0. Replayed: 1." in capsys.readouterr().out
+    replay = capsys.readouterr().out
+    assert "Live Cloudflare calls: 0. Replayed: 1." in replay
+    assert "(replay," in replay
+    settings.llm_timeout_seconds += 1
+    assert eval_ai.main() == 1
+    assert "Offline evaluation stopped" in capsys.readouterr().out
     assert calls == [case["message"]]
 
 
@@ -128,35 +133,6 @@ def test_tuning_retries_practice_and_keeps_holdout_out_of_prompt(holdout_passes:
     assert holdout["message"] not in prompts[-1]
 
 
-@pytest.mark.parametrize(
-    ("failure", "expected"),
-    [
-        (
-            errors.ClientError(400, {"error": {"details": [{"reason": "API_KEY_INVALID"}]}}),
-            "HTTP 400: check GEMINI_API_KEY",
-        ),
-        (errors.ClientError(404, {"error": {"message": "private detail"}}), "check GEMINI_MODEL"),
-        (
-            errors.ClientError(429, {"error": {"message": "private detail"}}),
-            "quota and rate limits",
-        ),
-        (httpx.ConnectError("private detail"), "Could not connect to Gemini"),
-    ],
-)
-def test_extractor_reports_safe_provider_diagnostics(monkeypatch, failure, expected: str) -> None:
-    def generate_content(**kwargs):
-        raise failure
-
-    client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
-    monkeypatch.setattr(extractor.genai, "Client", lambda **kwargs: nullcontext(client))
-
-    with pytest.raises(ExtractionProviderError, match=expected) as error:
-        GeminiExtractor("test-key", "gemini-3.8-flash").extract("Please bring two pillows.")
-
-    assert "private detail" not in str(error.value)
-    assert "test-key" not in str(error.value)
-
-
 def test_tuning_stops_at_first_provider_failure() -> None:
     cases = json.loads(DATASET_PATH.read_text())
     calls = []
@@ -164,7 +140,7 @@ def test_tuning_stops_at_first_provider_failure() -> None:
     class OfflineExtractor:
         def extract(self, message: str) -> AIExtractionResult:
             calls.append(message)
-            raise ExtractionProviderError("Gemini API HTTP 429: check quota")
+            raise ExtractionProviderError("Cloudflare API HTTP 429: check quota")
 
     with pytest.raises(ExtractionProviderError, match="HTTP 429"):
         tune_prompt(

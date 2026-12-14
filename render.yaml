@@ -19,6 +19,10 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         sync: false
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
       - key: HOTEL_TIMEZONE
         value: Europe/London
       - key: HOTEL_CHECKIN_TIME

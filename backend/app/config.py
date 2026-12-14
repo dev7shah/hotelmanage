@@ -1,6 +1,5 @@
 from datetime import time
 from functools import lru_cache
-from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import SecretStr, field_validator
@@ -34,11 +33,9 @@ class Settings(BaseSettings):
     booking_event_key: SecretStr = SecretStr("")
     demo_reset_enabled: bool = False
 
-    ai_provider: Literal["gemini", "groq"] = "gemini"
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.5-flash-lite"
-    groq_api_key: str = ""
-    groq_model: str = "openai/gpt-oss-20b"
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: SecretStr = SecretStr("")
+    cloudflare_model: str = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
     llm_timeout_seconds: float = 10.0
 
     rate_limit_per_minute: int = 15
@@ -54,14 +51,6 @@ class Settings(BaseSettings):
     @property
     def normalized_database_url(self) -> str:
         return normalize_postgres_url(self.database_url)
-
-    @property
-    def ai_api_key(self) -> str:
-        return self.groq_api_key if self.ai_provider == "groq" else self.gemini_api_key
-
-    @property
-    def ai_model(self) -> str:
-        return self.groq_model if self.ai_provider == "groq" else self.gemini_model
 
     @property
     def normalized_test_database_url(self) -> str:

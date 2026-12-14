@@ -199,6 +199,10 @@ ProcessingState = Literal[
 ]
 
 
+class GuestRequestReceipt(BaseModel):
+    processing_state: ProcessingState
+
+
 class GuestRequestOut(BaseModel):
     id: int
     room_id: int
