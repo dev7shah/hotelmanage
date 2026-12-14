@@ -41,9 +41,12 @@ def _populate_seed_data(session: Session) -> None:
     now_utc = datetime.now(UTC)
     local_now = now_utc.astimezone(ZoneInfo(tz_name))
 
-    def arrival(days: int, hour: int, minute: int = 0) -> datetime:
+    def at_hotel_time(days: int, local_time: time) -> datetime:
         day = local_now.date() + timedelta(days=days)
-        return datetime.combine(day, time(hour, minute), tzinfo=local_now.tzinfo).astimezone(UTC)
+        return datetime.combine(day, local_time, tzinfo=local_now.tzinfo).astimezone(UTC)
+
+    today_check_in = at_hotel_time(0, time(15))
+    tomorrow_check_in = at_hotel_time(1, time(15))
 
     cleaners = [
         Cleaner(name="Elena Rostova"),
@@ -57,13 +60,13 @@ def _populate_seed_data(session: Session) -> None:
 
     room_specs = [
         ("101", "Deluxe King", RoomStatus.OCCUPIED, _new_stay_id(), None),
-        ("102", "Standard Queen", RoomStatus.READY, None, arrival(0, 15)),
-        ("103", "Twin Room", RoomStatus.DIRTY, None, arrival(0, 14)),
+        ("102", "Standard Queen", RoomStatus.READY, None, today_check_in),
+        ("103", "Twin Room", RoomStatus.DIRTY, None, today_check_in),
         ("104", "Deluxe King", RoomStatus.OCCUPIED, _new_stay_id(), None),
-        ("105", "Junior Suite", RoomStatus.DIRTY, None, arrival(0, 16, 30)),
+        ("105", "Junior Suite", RoomStatus.DIRTY, None, today_check_in),
         ("106", "Standard Queen", RoomStatus.OCCUPIED, _new_stay_id(), None),
-        ("107", "Accessible King", RoomStatus.READY, None, arrival(1, 15)),
-        ("108", "Standard Queen", RoomStatus.DIRTY, None, arrival(1, 14)),
+        ("107", "Accessible King", RoomStatus.READY, None, tomorrow_check_in),
+        ("108", "Standard Queen", RoomStatus.DIRTY, None, tomorrow_check_in),
         ("109", "Twin Room", RoomStatus.OCCUPIED, _new_stay_id(), None),
         ("110", "Junior Suite", RoomStatus.READY, None, None),
     ]
@@ -120,7 +123,7 @@ def _populate_seed_data(session: Session) -> None:
 
     # Sample processed guest request -> open towel task + active skip_cleaning note on room 104
     r104 = room_by_num["104"]
-    req_104_at = max(now_utc - timedelta(minutes=25), arrival(0, 0))
+    req_104_at = max(now_utc - timedelta(minutes=25), at_hotel_time(0, time.min))
     req_104_msg = "Can I have extra towels, and please skip cleaning today?"
     req_104_payload = {
         "tasks": [

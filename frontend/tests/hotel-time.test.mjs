@@ -20,16 +20,16 @@ test("advances from the server time without treating clock ticks as successful s
   assert.equal(formatRelativeAge(anchor.serverTime, now), "2m ago");
 });
 
-test("uses the scheduled arrival instant for countdown and urgency", () => {
+test("uses the scheduled check-in opening for the room prep countdown", () => {
   const arrival = "2027-01-10T15:00:00-05:00";
   assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T18:59:59Z")), {
-    label: "Arrival in 1h 1m", urgency: "scheduled",
+    label: "Check-in opens in 1h 1m", urgency: "scheduled",
   });
   assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T19:00:00Z")), {
-    label: "Arrival due in 1h", urgency: "soon",
+    label: "Room prep due in 1h", urgency: "soon",
   });
   assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T19:59:30Z")), {
-    label: "Arrival due in <1m", urgency: "soon",
+    label: "Room prep due in <1m", urgency: "soon",
   });
   assert.equal(getArrivalTiming(arrival, false, Date.parse("2027-01-10T19:59:30Z")).urgency, "scheduled");
   assert.equal(getArrivalTiming(null, true, Date.parse(arrival)), null);
@@ -39,13 +39,13 @@ test("dirty rooms remain visibly overdue after the hotel date changes", () => {
   const arrival = "2027-01-10T23:55:00-05:00";
   const due = Date.parse(arrival);
   assert.deepEqual(getArrivalTiming(arrival, true, due), {
-    label: "Arrival due now", urgency: "overdue",
+    label: "Room prep due now", urgency: "overdue",
   });
   assert.deepEqual(getArrivalTiming(arrival, true, due + 1), {
-    label: "Arrival overdue <1m", urgency: "overdue",
+    label: "Room prep overdue <1m", urgency: "overdue",
   });
   assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-11T05:10:00Z")), {
-    label: "Arrival overdue 15m", urgency: "overdue",
+    label: "Room prep overdue 15m", urgency: "overdue",
   });
   assert.equal(getArrivalTiming(arrival, false, due + 1), null);
 });
@@ -66,7 +66,7 @@ test("display time follows DST while countdowns measure real elapsed time", () =
   assert.equal(hotel.time.format(before), "01:59");
   assert.equal(hotel.time.format(Date.parse(arrival)), "03:00");
   assert.equal(hotel.day.format(before), hotel.day.format(Date.parse(arrival)));
-  assert.equal(getArrivalTiming(arrival, true, before).label, "Arrival due in 1m");
+  assert.equal(getArrivalTiming(arrival, true, before).label, "Room prep due in 1m");
 });
 
 test("ages turnover and request timestamps and expires notes at the recorded instant", () => {

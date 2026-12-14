@@ -21,9 +21,9 @@ services:
         sync: false
       - key: HOTEL_TIMEZONE
         value: America/New_York
-      - key: GUEST_SESSION_SECRET
+      - key: REVIEWER_KEY
         generateValue: true
-      - key: GUEST_DEMO_ENABLED
+      - key: BOOKING_EVENT_KEY
+        generateValue: true
+      - key: DEMO_RESET_ENABLED
         value: "true"
-      - key: LEGACY_WEB_REQUESTS_ENABLED
-        value: "false"

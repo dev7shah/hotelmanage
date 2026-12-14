@@ -64,19 +64,11 @@ class BookingProcessingResult(StrEnum):
     IGNORED_REDUNDANT = "ignored_redundant"
 
 
-class WhatsAppReply(Base):
-    __tablename__ = "whatsapp_replies"
-
-    message_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-
-
 class Cleaner(Base):
     __tablename__ = "cleaners"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
-
-    tasks: Mapped[list["Task"]] = relationship(back_populates="assigned_cleaner")
 
 
 class Room(Base):
@@ -102,17 +94,6 @@ class Room(Base):
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
 
-    tasks: Mapped[list["Task"]] = relationship(back_populates="room", cascade="all, delete-orphan")
-    guest_requests: Mapped[list["GuestRequest"]] = relationship(
-        back_populates="room", cascade="all, delete-orphan"
-    )
-    guest_notes: Mapped[list["GuestNote"]] = relationship(
-        back_populates="room", cascade="all, delete-orphan"
-    )
-    booking_events: Mapped[list["BookingEvent"]] = relationship(
-        back_populates="room", cascade="all, delete-orphan"
-    )
-
 
 class GuestRequest(Base):
     __tablename__ = "guest_requests"
@@ -136,7 +117,6 @@ class GuestRequest(Base):
     )
     stay_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     channel: Mapped[str] = mapped_column(String(32), nullable=False, default="web")
-    action_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
     external_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     original_message: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(
@@ -151,10 +131,6 @@ class GuestRequest(Base):
     )
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-    room: Mapped["Room"] = relationship(back_populates="guest_requests")
-    tasks: Mapped[list["Task"]] = relationship(back_populates="source_request")
-    notes: Mapped[list["GuestNote"]] = relationship(back_populates="source_request")
 
 
 class Task(Base):
@@ -200,9 +176,7 @@ class Task(Base):
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    room: Mapped["Room"] = relationship(back_populates="tasks")
-    assigned_cleaner: Mapped["Cleaner | None"] = relationship(back_populates="tasks")
-    source_request: Mapped["GuestRequest | None"] = relationship(back_populates="tasks")
+    assigned_cleaner: Mapped[Cleaner | None] = relationship()
 
 
 class GuestNote(Base):
@@ -229,9 +203,6 @@ class GuestNote(Base):
         DateTime(timezone=True), nullable=False, default=utcnow
     )
 
-    room: Mapped["Room"] = relationship(back_populates="guest_notes")
-    source_request: Mapped["GuestRequest | None"] = relationship(back_populates="notes")
-
 
 class BookingEvent(Base):
     __tablename__ = "booking_events"
@@ -253,5 +224,3 @@ class BookingEvent(Base):
         DateTime(timezone=True), nullable=False, default=utcnow
     )
     processing_result: Mapped[str] = mapped_column(String(32), nullable=False)
-
-    room: Mapped["Room"] = relationship(back_populates="booking_events")

@@ -10,7 +10,6 @@ from app.errors import ConflictError, NotFoundError
 from app.models import (
     Cleaner,
     GuestNote,
-    GuestNoteType,
     GuestRequest,
     GuestRequestStatus,
     Room,
@@ -46,19 +45,6 @@ def task_to_schema(task: Task) -> TaskOut:
     )
 
 
-def note_to_schema(note: GuestNote) -> GuestNoteOut:
-    return GuestNoteOut(
-        id=note.id,
-        room_id=note.room_id,
-        stay_id=note.stay_id,
-        source_request_id=note.source_request_id,
-        type=GuestNoteType(note.type),
-        content=note.content,
-        valid_until=note.valid_until,
-        created_at=note.created_at,
-    )
-
-
 def _request_to_room_schema(req: GuestRequest) -> RoomGuestRequestOut:
     return RoomGuestRequestOut(
         id=req.id,
@@ -70,23 +56,15 @@ def _request_to_room_schema(req: GuestRequest) -> RoomGuestRequestOut:
     )
 
 
-def _is_note_active(note: GuestNote, room: Room, now_utc: datetime) -> bool:
-    if room.status != RoomStatus.OCCUPIED or room.current_stay_id is None:
-        return False
-    if note.stay_id != room.current_stay_id:
-        return False
-    return note.valid_until is None or note.valid_until > now_utc
-
-
 def _arrival_label(arrival: datetime, today: datetime) -> str | None:
     local_day = arrival.date()
     if local_day < today.date():
         return None
     if local_day == today.date():
-        return f"Arriving today at {arrival:%H:%M}"
+        return f"Check-in today at {arrival:%H:%M}"
     if local_day == today.date() + timedelta(days=1):
-        return f"Tomorrow at {arrival:%H:%M}"
-    return f"{arrival:%b %d} at {arrival:%H:%M}"
+        return f"Check-in tomorrow at {arrival:%H:%M}"
+    return f"Check-in {arrival:%b %d} at {arrival:%H:%M}"
 
 
 def _hydrate_rooms(
@@ -110,13 +88,25 @@ def _hydrate_rooms(
         .where(Task.room_id.in_(room_ids))
         .order_by(Task.created_at.asc(), Task.id.asc())
     )
-    if not include_details:
-        task_query = task_query.where(Task.status == TaskStatus.PENDING)
-    tasks = db.scalars(task_query).all()
+    tasks = list(db.scalars(task_query.where(Task.status == TaskStatus.PENDING)))
+    if include_details:
+        recent_tasks = (
+            task_query.where(Task.status != TaskStatus.PENDING)
+            .order_by(None)
+            .order_by(Task.id.desc())
+            .limit(25)
+        )
+        tasks.extend(db.scalars(recent_tasks))
 
     notes = db.scalars(
         select(GuestNote)
-        .where(GuestNote.room_id.in_(room_ids))
+        .join(Room, GuestNote.room_id == Room.id)
+        .where(
+            GuestNote.room_id.in_(room_ids),
+            Room.status == RoomStatus.OCCUPIED,
+            Room.current_stay_id == GuestNote.stay_id,
+            or_(GuestNote.valid_until.is_(None), GuestNote.valid_until > now_utc),
+        )
         .order_by(GuestNote.created_at.asc(), GuestNote.id.asc())
     ).all()
 
@@ -143,6 +133,7 @@ def _hydrate_rooms(
             select(GuestRequest)
             .where(GuestRequest.room_id.in_(room_ids))
             .order_by(GuestRequest.created_at.desc(), GuestRequest.id.desc())
+            .limit(25)
         ).all()
         for req in room_requests:
             requests_by_room[req.room_id].append(req)
@@ -173,9 +164,7 @@ def _hydrate_rooms(
             else None
         )
 
-        active_notes = [
-            note_to_schema(n) for n in notes_by_room[room.id] if _is_note_active(n, room, now_utc)
-        ]
+        active_notes = [GuestNoteOut.model_validate(note) for note in notes_by_room[room.id]]
 
         base_kwargs = {
             "id": room.id,
@@ -271,7 +260,7 @@ def turn_room_over(db: Session, room: Room, now_utc: datetime) -> None:
     )
 
 
-def checkout_room(db: Session, room_id: int, expected_stay_id: str | None = None) -> RoomSummaryOut:
+def checkout_room(db: Session, room_id: int, expected_stay_id: str) -> RoomSummaryOut:
     """Atomically transition an occupied room to dirty and create one turnover cleaning task."""
     with db.begin():
         room = db.scalar(select(Room).where(Room.id == room_id).with_for_update())
@@ -283,7 +272,7 @@ def checkout_room(db: Session, room_id: int, expected_stay_id: str | None = None
                 "ROOM_NOT_OCCUPIED",
                 f"Room {room.number} is currently {room.status} and cannot be checked out.",
             )
-        if expected_stay_id is not None and room.current_stay_id != expected_stay_id:
+        if room.current_stay_id != expected_stay_id:
             raise ConflictError(
                 "STAY_CHANGED", "The guest stay changed. Refresh the room and retry."
             )

@@ -62,12 +62,12 @@ export function getArrivalTiming(expectedAt: string | null, isDirty: boolean, no
   const remaining = Date.parse(expectedAt) - now;
   if (!Number.isFinite(remaining)) return null;
   if (remaining === 0 && isDirty) {
-    return { label: "Arrival due now", urgency: "overdue" } as const;
+    return { label: "Room prep due now", urgency: "overdue" } as const;
   }
   if (remaining < 0 && isDirty) {
     const minutes = Math.floor(-remaining / MINUTE);
     return {
-      label: `Arrival overdue ${minutes ? formatMinutes(minutes) : "<1m"}`,
+      label: `Room prep overdue ${minutes ? formatMinutes(minutes) : "<1m"}`,
       urgency: "overdue",
     } as const;
   }
@@ -75,9 +75,9 @@ export function getArrivalTiming(expectedAt: string | null, isDirty: boolean, no
 
   const minutes = remaining < MINUTE ? "<1m" : formatMinutes(Math.ceil(remaining / MINUTE));
   if (isDirty && remaining <= HOUR) {
-    return { label: `Arrival due in ${minutes}`, urgency: "soon" } as const;
+    return { label: `Room prep due in ${minutes}`, urgency: "soon" } as const;
   }
-  return { label: `Arrival in ${minutes}`, urgency: "scheduled" } as const;
+  return { label: `Check-in opens in ${minutes}`, urgency: "scheduled" } as const;
 }
 
 export function isPreferenceCurrent(validUntil: string | null, now: number): boolean {

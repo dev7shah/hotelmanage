@@ -10,7 +10,7 @@ from app.models import BookingEvent, GuestNote, Room, Task, TaskStatus, TaskType
 from app.schemas import BookingEventIn
 from app.seed import reset_and_seed
 from app.services import booking_events
-from tests.conftest import TestSessionLocal
+from tests.conftest import BOOKING_KEY, TestSessionLocal
 
 URL = "/api/v1/booking-events"
 EVENT_TIME = "2027-01-10T10:00:00Z"
@@ -18,7 +18,9 @@ EVENT_TIME = "2027-01-10T10:00:00Z"
 
 def _post(client: TestClient, event_id: str, kind: str, room: str, at: str = EVENT_TIME):
     return client.post(
-        URL, json={"event_id": event_id, "type": kind, "room": room, "occurred_at": at}
+        URL,
+        json={"event_id": event_id, "type": kind, "room": room, "occurred_at": at},
+        headers={"Authorization": f"Bearer {BOOKING_KEY}"},
     )
 
 

@@ -17,18 +17,21 @@ const FILTER_TABS: { key: InboxFilter; label: string }[] = [
   { key: "resolved", label: "Resolved" },
   { key: "all", label: "All" },
 ];
+const PAGE_SIZE = 25;
 
 export function InboxPage() {
   const [filter, setFilter] = useState<InboxFilter>("attention");
+  const [offset, setOffset] = useState(0);
   const now = useClock();
 
   const requestsQuery = useQuery({
-    queryKey: ["guest-requests", filter],
-    queryFn: () => fetchGuestRequests(filter),
-    refetchInterval: 15_000,
+    queryKey: ["guest-requests", filter, offset],
+    queryFn: () => fetchGuestRequests(filter, PAGE_SIZE + 1, offset),
+    refetchInterval: offset === 0 ? 15_000 : false,
   });
 
-  const requests = requestsQuery.data ?? [];
+  const requests = requestsQuery.data?.slice(0, PAGE_SIZE) ?? [];
+  const hasMore = offset < 10_000 && (requestsQuery.data?.length ?? 0) > PAGE_SIZE;
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#FAF9F7]">
@@ -55,7 +58,10 @@ export function InboxPage() {
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setFilter(tab.key)}
+                  onClick={() => {
+                    setFilter(tab.key);
+                    setOffset(0);
+                  }}
                   className={cn(
                     "min-h-9 shrink-0 rounded-lg px-3 text-xs font-medium transition-colors",
                     filter === tab.key
@@ -112,7 +118,7 @@ export function InboxPage() {
                 : "No guest requests in this view"}
             </p>
             <p className="mt-1 text-xs text-zinc-500">
-              Submitted messages from the Guest tab appear here automatically.
+              Messages from the guest demo appear here automatically.
             </p>
           </div>
         ) : (
@@ -126,6 +132,16 @@ export function InboxPage() {
             ))}
           </div>
         )}
+        {offset > 0 || hasMore ? (
+          <div className="mt-4 flex justify-between gap-2">
+            <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>
+              Previous
+            </Button>
+            <Button variant="outline" disabled={!hasMore} onClick={() => setOffset(offset + PAGE_SIZE)}>
+              Next
+            </Button>
+          </div>
+        ) : null}
       </main>
     </div>
   );

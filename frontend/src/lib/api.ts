@@ -1,37 +1,34 @@
 import type {
   Cleaner,
-  DemoResetResponse,
   GuestRequest,
-  GuestPortal,
-  GuestReceipt,
+  GuestDemoRoom,
+  GuestRequestPayload,
   GuestRequestResolvePayload,
-  PortalRequestPayload,
   RoomDetail,
   RoomSummary,
   Task,
   TaskCompleteResponse,
 } from "@/types/api";
 import type { ClockAnchor } from "@/lib/hotel-time";
+import { reviewerKey } from "@/lib/reviewer-link";
 
 const API_BASE = (
   import.meta.env.VITE_API_URL?.trim() || (import.meta.env.DEV ? "http://127.0.0.1:8000" : "")
 ).replace(/\/+$/, "");
 
 export class ApiError extends Error {
-  status: number;
   code: string;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(code: string, message: string) {
     super(message);
     this.name = "ApiError";
-    this.status = status;
     this.code = code;
   }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<{ data: T; headers: Headers }> {
   if (!API_BASE) {
-    throw new ApiError(503, "API_NOT_CONFIGURED", "The dashboard API URL is not configured.");
+    throw new ApiError("API_NOT_CONFIGURED", "The dashboard API URL is not configured.");
   }
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 20000);
@@ -42,6 +39,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<{ data: T; 
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
+        ...(reviewerKey ? { Authorization: `Bearer ${reviewerKey}` } : {}),
         ...init?.headers,
       },
     });
@@ -56,17 +54,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<{ data: T; 
       } catch {
         // Ignore non-JSON error body
       }
-      throw new ApiError(res.status, code, detail);
+      throw new ApiError(code, detail);
     }
 
     return { data: (await res.json()) as T, headers: res.headers };
   } catch (err) {
     if (err instanceof ApiError) throw err;
     if (err instanceof DOMException && err.name === "AbortError") {
-      throw new ApiError(504, "TIMEOUT", "Server took too long to respond. Please retry.");
+      throw new ApiError("TIMEOUT", "Server took too long to respond. Please retry.");
     }
     throw new ApiError(
-      503,
       "NETWORK_ERROR",
       "Unable to reach the housekeeping server. Check your connection and retry.",
     );
@@ -123,29 +120,19 @@ export function completeTask(taskId: number): Promise<TaskCompleteResponse> {
   });
 }
 
-export function fetchGuestRequests(statusFilter?: string): Promise<GuestRequest[]> {
-  const qs =
-    statusFilter && statusFilter !== "all"
-      ? `?status=${encodeURIComponent(statusFilter)}`
-      : "";
-  return requestJson<GuestRequest[]>(`/api/v1/guest-requests${qs}`);
+export function fetchGuestRequests(statusFilter: string, limit: number, offset: number): Promise<GuestRequest[]> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (statusFilter !== "all") query.set("status", statusFilter);
+  return requestJson<GuestRequest[]>(`/api/v1/guest-requests?${query}`);
 }
 
-export function startGuestDemo(): Promise<{ token: string }> {
-  return requestJson("/api/v1/guest/demo-session", { method: "POST" });
+export function fetchGuestDemoRoom(): Promise<GuestDemoRoom> {
+  return requestJson("/api/v1/guest-requests/demo-room");
 }
 
-export async function fetchGuestPortal(token: string) {
-  const portal = await requestJson<GuestPortal>("/api/v1/guest", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return { portal, clock: { serverTime: Date.parse(portal.server_time), receivedAt: Date.now() } };
-}
-
-export function submitPortalRequest(token: string, payload: PortalRequestPayload): Promise<GuestReceipt> {
-  return requestJson<GuestReceipt>(`/api/v1/guest/requests/${payload.kind}`, {
+export function submitGuestRequest(payload: GuestRequestPayload): Promise<GuestRequest> {
+  return requestJson("/api/v1/guest-requests", {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify(payload),
   });
 }
@@ -160,8 +147,8 @@ export function resolveGuestRequest(
   });
 }
 
-export function resetDemoData(): Promise<DemoResetResponse> {
-  return requestJson<DemoResetResponse>("/api/v1/demo/reset", {
+export function resetDemoData() {
+  return requestJson("/api/v1/demo/reset", {
     method: "POST",
     body: JSON.stringify({ confirm: true }),
   });

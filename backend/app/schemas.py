@@ -14,11 +14,6 @@ from app.models import (
 )
 
 
-class ErrorResponse(BaseModel):
-    detail: str
-    code: str
-
-
 class HealthOut(BaseModel):
     status: Literal["ok"]
     database: Literal["ok"]
@@ -123,11 +118,16 @@ class TaskCompleteOut(BaseModel):
     room_number: str
 
 
+class GuestDemoRoomOut(BaseModel):
+    room_id: int
+    number: str
+    stay_id: str
+
+
 class GuestRequestCreateIn(BaseModel):
     room_id: int
-    stay_id: str | None = Field(default=None, min_length=1, max_length=64)
+    stay_id: str = Field(min_length=1, max_length=64)
     message: str = Field(min_length=1, max_length=1000)
-    channel: Literal["web"] = "web"
     external_message_id: str | None = Field(default=None, min_length=1, max_length=128)
 
     @field_validator("message")
@@ -179,8 +179,8 @@ class ResolveNoteIn(BaseModel):
 
 class GuestRequestResolveIn(BaseModel):
     action: Literal["approve", "dismiss"]
-    tasks: list[ResolveTaskIn] = Field(default_factory=list)
-    notes: list[ResolveNoteIn] = Field(default_factory=list)
+    tasks: list[ResolveTaskIn] = Field(default_factory=list, max_length=20)
+    notes: list[ResolveNoteIn] = Field(default_factory=list, max_length=20)
     resolution_note: str | None = Field(default=None, max_length=500)
 
     @model_validator(mode="after")
@@ -208,7 +208,6 @@ class GuestRequestOut(BaseModel):
     is_current_stay: bool
     processing_state: ProcessingState
     channel: str
-    action_code: str | None = None
     external_message_id: str | None
     original_message: str
     status: GuestRequestStatus

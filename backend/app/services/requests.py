@@ -26,6 +26,7 @@ from app.models import (
 )
 from app.rate_limit import RequestRateLimiter
 from app.schemas import (
+    GuestNoteOut,
     GuestRequestCreateIn,
     GuestRequestOut,
     GuestRequestResolveIn,
@@ -34,10 +35,9 @@ from app.schemas import (
     ResolveTaskIn,
 )
 from app.seed import hotel_day_end_utc
-from app.services.rooms import note_to_schema, task_to_schema
+from app.services.rooms import task_to_schema
 
 INTERRUPTED_THRESHOLD = timedelta(seconds=30)
-RequestChannel = Literal["web", "in_room", "whatsapp"]
 
 
 def _resolve_valid_until(
@@ -145,7 +145,6 @@ def _hydrate_requests(db: Session, requests: list[GuestRequest]) -> list[GuestRe
                 is_current_stay=is_current_stay,
                 processing_state=_compute_processing_state(req, now_utc),
                 channel=req.channel,
-                action_code=req.action_code,
                 external_message_id=req.external_message_id,
                 original_message=req.original_message,
                 status=GuestRequestStatus(req.status),
@@ -157,23 +156,18 @@ def _hydrate_requests(db: Session, requests: list[GuestRequest]) -> list[GuestRe
                 processed_at=req.processed_at,
                 reviewed_at=req.reviewed_at,
                 tasks=[task_to_schema(t) for t in tasks_by_req[req.id]],
-                notes=[note_to_schema(n) for n in notes_by_req[req.id]],
+                notes=[GuestNoteOut.model_validate(note) for note in notes_by_req[req.id]],
             )
         )
     return results
 
 
-def find_request_replay(
-    db: Session,
-    payload: GuestRequestCreateIn,
-    channel: RequestChannel,
-    action_code: str | None = None,
-) -> GuestRequestOut | None:
+def _find_request_replay(db: Session, payload: GuestRequestCreateIn) -> GuestRequestOut | None:
     if payload.external_message_id is None:
         return None
     existing = db.scalar(
         select(GuestRequest).where(
-            GuestRequest.channel == channel,
+            GuestRequest.channel == "web",
             GuestRequest.external_message_id == payload.external_message_id,
         )
     )
@@ -182,26 +176,12 @@ def find_request_replay(
     if (
         existing.room_id != payload.room_id
         or existing.original_message != payload.message
-        or existing.action_code != action_code
-        or (payload.stay_id is not None and existing.stay_id != payload.stay_id)
+        or existing.stay_id != payload.stay_id
     ):
         raise ConflictError(
             "IDEMPOTENCY_CONFLICT",
             "This submission identifier was already used for a different stay or message.",
         )
-    if channel != "web":
-        room = db.scalar(
-            select(Room)
-            .where(Room.id == existing.room_id)
-            .execution_options(populate_existing=True)
-            .with_for_update(read=True)
-        )
-        if (
-            room is None
-            or room.status != RoomStatus.OCCUPIED
-            or room.current_stay_id != existing.stay_id
-        ):
-            raise AppError(401, "STAY_ENDED", "This guest session has ended.")
     return _hydrate_requests(db, [existing])[0]
 
 
@@ -212,8 +192,6 @@ def submit_guest_request(
     rate_limiter: RequestRateLimiter,
     settings: Settings,
     client_ip: str,
-    *,
-    channel: RequestChannel = "web",
 ) -> tuple[GuestRequestOut, bool]:
     """Two-transaction persist-first guest request extraction pipeline.
 
@@ -221,7 +199,7 @@ def submit_guest_request(
     """
     # Fast deduplication check before consuming rate-limit or AI quota
     with db.begin():
-        existing_out = find_request_replay(db, payload, channel)
+        existing_out = _find_request_replay(db, payload)
         if existing_out is not None:
             return existing_out, False
 
@@ -235,7 +213,7 @@ def submit_guest_request(
     # TX1: Validate occupied room & stay, persist raw message, and commit before calling LLM
     try:
         with db.begin():
-            existing_out = find_request_replay(db, payload, channel)
+            existing_out = _find_request_replay(db, payload)
             if existing_out is not None:
                 return existing_out, False
 
@@ -248,7 +226,7 @@ def submit_guest_request(
                     "ROOM_NOT_OCCUPIED",
                     f"Room {room.number} is {room.status}; requests require an occupied room.",
                 )
-            if payload.stay_id is not None and room.current_stay_id != payload.stay_id:
+            if room.current_stay_id != payload.stay_id:
                 raise ConflictError(
                     "STAY_CHANGED", "The guest stay changed. Select an occupied room again."
                 )
@@ -257,7 +235,6 @@ def submit_guest_request(
             guest_request = GuestRequest(
                 room_id=room.id,
                 stay_id=room.current_stay_id,
-                channel=channel,
                 external_message_id=payload.external_message_id,
                 original_message=payload.message,
                 status=GuestRequestStatus.RECEIVED,
@@ -270,7 +247,7 @@ def submit_guest_request(
     except IntegrityError:
         # Handle concurrent retry racing past initial lookup on uq_guest_req_channel_ext_id
         with db.begin():
-            existing_out = find_request_replay(db, payload, channel)
+            existing_out = _find_request_replay(db, payload)
             if existing_out is not None:
                 return existing_out, False
         raise
@@ -380,6 +357,9 @@ def submit_guest_request(
 def list_guest_requests(
     db: Session,
     status_filter: str | None = None,
+    *,
+    limit: int = 25,
+    offset: int = 0,
 ) -> list[GuestRequestOut]:
     with db.begin():
         now_utc = datetime.now(UTC)
@@ -409,7 +389,7 @@ def list_guest_requests(
                 ) from exc
             query = query.where(GuestRequest.status == enum_status)
 
-        reqs = db.scalars(query).all()
+        reqs = db.scalars(query.limit(limit).offset(offset)).all()
         return _hydrate_requests(db, list(reqs))
 
 

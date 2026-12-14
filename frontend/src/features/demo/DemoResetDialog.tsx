@@ -8,15 +8,9 @@ import { ApiError, resetDemoData } from "@/lib/api";
 
 interface DemoResetDialogProps {
   onResetComplete?: () => void;
-  triggerLabel?: string;
-  triggerVariant?: "outline" | "secondary";
 }
 
-export function DemoResetDialog({
-  onResetComplete,
-  triggerLabel = "Reset demo",
-  triggerVariant = "outline",
-}: DemoResetDialogProps) {
+export function DemoResetDialog({ onResetComplete }: DemoResetDialogProps) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -50,9 +44,9 @@ export function DemoResetDialog({
       }}
     >
       <Dialog.Trigger asChild>
-        <Button variant={triggerVariant} size="sm" className="min-h-10 shrink-0">
+        <Button variant="outline" size="sm" className="min-h-10 shrink-0">
           <RotateCcw className="h-3.5 w-3.5" />
-          <span>{triggerLabel}</span>
+          <span>Reset demo</span>
         </Button>
       </Dialog.Trigger>
 

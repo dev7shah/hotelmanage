@@ -17,7 +17,7 @@ settings = get_settings()
 engine = create_engine(
     settings.normalized_database_url,
     pool_pre_ping=True,
-    future=True,
+    hide_parameters=True,
 )
 
 SessionLocal = sessionmaker(

@@ -28,8 +28,8 @@ def test_arrival_label_uses_local_date_at_dst_boundary() -> None:
     same_day = datetime(2026, 11, 2, 4, 59, tzinfo=UTC).astimezone(HOTEL)
     next_day = datetime(2026, 11, 2, 5, tzinfo=UTC).astimezone(HOTEL)
     expired = datetime(2026, 11, 1, 3, 59, tzinfo=UTC).astimezone(HOTEL)
-    assert rooms._arrival_label(same_day, hotel_now) == "Arriving today at 23:59"
-    assert rooms._arrival_label(next_day, hotel_now) == "Tomorrow at 00:00"
+    assert rooms._arrival_label(same_day, hotel_now) == "Check-in today at 23:59"
+    assert rooms._arrival_label(next_day, hotel_now) == "Check-in tomorrow at 00:00"
     assert rooms._arrival_label(expired, hotel_now) is None
 
 
@@ -51,8 +51,8 @@ def test_room_priority_and_stable_order(
     ready = client.get("/api/v1/rooms", params={"status": "ready"}).json()
     assert [room["number"] for room in ready] == ["107", "110", "102"]
     assert [room["is_arriving_today"] for room in ready] == [True, True, False]
-    assert ready[0]["arrival_label"] == "Arriving today at 23:59"
-    assert ready[-1]["arrival_label"] == "Tomorrow at 00:00"
+    assert ready[0]["arrival_label"] == "Check-in today at 23:59"
+    assert ready[-1]["arrival_label"] == "Check-in tomorrow at 00:00"
     details = client.get(f"/api/v1/rooms/{ready[0]['id']}").json()
     assert details["arrival_label"] == ready[0]["arrival_label"]
     dirty = client.get("/api/v1/rooms", params={"status": "dirty"}).json()
@@ -69,8 +69,10 @@ def test_reset_reseeds_arrivals_for_current_hotel_day(client: TestClient, monkey
     monkeypatch.setattr(seed, "get_settings", lambda: settings)
     assert client.post("/api/v1/demo/reset", json={"confirm": True}).status_code == 200
     board = {room["number"]: room for room in client.get("/api/v1/rooms").json()}
-    assert board["102"]["arrival_label"] == "Arriving today at 15:00"
-    assert board["107"]["arrival_label"] == "Tomorrow at 15:00"
+    for number in ("102", "103", "105"):
+        assert board[number]["arrival_label"] == "Check-in today at 15:00"
+    for number in ("107", "108"):
+        assert board[number]["arrival_label"] == "Check-in tomorrow at 15:00"
 
 
 def test_room_list_clock_metadata_matches_snapshot_used_for_priority(monkeypatch) -> None:
@@ -104,4 +106,3 @@ def test_room_list_clock_metadata_matches_snapshot_used_for_priority(monkeypatch
     server = datetime.fromisoformat(response.headers["x-server-time"])
     assert snapshot.astimezone(HOTEL).day == 1
     assert server.astimezone(HOTEL).day == 2
-    assert response.headers["cache-control"] == "no-store"

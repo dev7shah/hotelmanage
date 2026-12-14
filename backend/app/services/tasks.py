@@ -33,15 +33,10 @@ def assign_task_cleaner(db: Session, task_id: int, cleaner_id: int | None) -> Ta
                 f"Cannot change assignment on a {task.status} task.",
             )
 
-        if cleaner_id is not None:
-            cleaner = db.get(Cleaner, cleaner_id)
-            if cleaner is None:
-                raise NotFoundError("CLEANER_NOT_FOUND", f"Cleaner {cleaner_id} not found")
-            task.assigned_cleaner_id = cleaner.id
-            task.assigned_cleaner = cleaner
-        else:
-            task.assigned_cleaner_id = None
-            task.assigned_cleaner = None
+        cleaner = db.get(Cleaner, cleaner_id) if cleaner_id is not None else None
+        if cleaner_id is not None and cleaner is None:
+            raise NotFoundError("CLEANER_NOT_FOUND", f"Cleaner {cleaner_id} not found")
+        task.assigned_cleaner = cleaner
 
         db.flush()
         return task_to_schema(task)

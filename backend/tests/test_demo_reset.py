@@ -27,7 +27,12 @@ def test_demo_reset_requires_confirmation_and_restores_seeded_state(
     rooms_before = client.get("/api/v1/rooms").json()
     r101 = _room_by_number(rooms_before, "101")
     cleaners = client.get("/api/v1/cleaners").json()
-    assert client.post(f"/api/v1/rooms/{r101['id']}/checkout").status_code == 200
+    assert (
+        client.post(
+            f"/api/v1/rooms/{r101['id']}/checkout", json={"stay_id": r101["current_stay_id"]}
+        ).status_code
+        == 200
+    )
     r103 = _room_by_number(rooms_before, "103")
     assert (
         client.patch(
@@ -87,7 +92,11 @@ def test_late_ai_response_after_demo_reset_cannot_mutate_fresh_rooms(
 
     conflict_resp = client.post(
         "/api/v1/guest-requests",
-        json={"room_id": r101["id"], "message": "Please bring 2 extra towels"},
+        json={
+            "room_id": r101["id"],
+            "stay_id": r101["current_stay_id"],
+            "message": "Please bring 2 extra towels",
+        },
     )
     assert conflict_resp.status_code == 409
     assert conflict_resp.json()["code"] == "DEMO_RESET_CONFLICT"

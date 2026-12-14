@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -8,13 +8,12 @@ from app.api import (
     booking_events,
     cleaners,
     demo,
-    guest_portal,
     health,
     requests,
     rooms,
     tasks,
-    whatsapp,
 )
+from app.api.access import require_booking_sender, require_reviewer
 from app.config import get_settings
 from app.errors import AppError
 
@@ -27,6 +26,7 @@ def create_app() -> FastAPI:
         title="Butler AI Housekeeping Board",
         version="0.1.0",
         description="Housekeeping operations API for room turns, cleaner assignment, and requests.",
+        max_body_size=64 * 1024,
     )
 
     app.add_middleware(
@@ -43,6 +43,7 @@ def create_app() -> FastAPI:
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": exc.detail, "code": exc.code},
+            headers={"Cache-Control": "no-store"},
         )
 
     @app.exception_handler(Exception)
@@ -54,14 +55,9 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(health.router)
-    app.include_router(rooms.router)
-    app.include_router(cleaners.router)
-    app.include_router(tasks.router)
-    app.include_router(requests.router)
-    app.include_router(guest_portal.router)
-    app.include_router(whatsapp.router)
-    app.include_router(demo.router)
-    app.include_router(booking_events.router)
+    for router in (rooms.router, cleaners.router, tasks.router, requests.router, demo.router):
+        app.include_router(router, dependencies=[Depends(require_reviewer)])
+    app.include_router(booking_events.router, dependencies=[Depends(require_booking_sender)])
 
     return app
 

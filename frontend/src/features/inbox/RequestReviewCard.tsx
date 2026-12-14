@@ -132,8 +132,6 @@ export function RequestReviewCard({ request, now }: RequestReviewCardProps) {
           <span className="text-xs text-zinc-500">{request.room_type}</span>
           <StatusPill request={request} />
           {request.channel === "demo" ? <Tag tone="slate">Demo example</Tag> : null}
-          {request.channel === "in_room" ? <Tag tone="slate">In-room portal</Tag> : null}
-          {request.channel === "whatsapp" ? <Tag tone="slate">WhatsApp</Tag> : null}
           {request.status === "processed" && request.tasks.length > 0 ? (
             <Tag tone="slate">
               {completedCount}/{request.tasks.length} tasks done

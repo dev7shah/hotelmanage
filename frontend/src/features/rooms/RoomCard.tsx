@@ -1,6 +1,5 @@
 import { AlertCircle, CheckSquare, MessageSquareWarning, User } from "lucide-react";
 
-import { StatusBadge } from "@/components/ui/badge";
 import { RoomArrivalTag } from "@/features/rooms/RoomArrivalTag";
 import { formatDirtyElapsed, isPreferenceCurrent } from "@/lib/hotel-time";
 import { cn } from "@/lib/utils";
@@ -10,10 +9,9 @@ interface RoomCardProps {
   room: RoomSummary;
   now: number;
   onSelect: (room: RoomSummary) => void;
-  showStatusBadge?: boolean;
 }
 
-export function RoomCard({ room, now, onSelect, showStatusBadge = false }: RoomCardProps) {
+export function RoomCard({ room, now, onSelect }: RoomCardProps) {
   const serviceTasks = room.pending_tasks.filter((t) => t.type !== "turnover_cleaning");
   const isDirtyUnassigned = room.status === "dirty" && !room.assigned_cleaner;
   const activeNotes = room.active_notes.filter((note) => isPreferenceCurrent(note.valid_until, now));
@@ -32,12 +30,9 @@ export function RoomCard({ room, now, onSelect, showStatusBadge = false }: RoomC
       {/* Top row: room number, room type, arrival/status */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="tabular-nums text-[15px] font-semibold tracking-tight text-zinc-900">
-              Room {room.number}
-            </span>
-            {showStatusBadge ? <StatusBadge status={room.status} /> : null}
-          </div>
+          <span className="tabular-nums text-[15px] font-semibold tracking-tight text-zinc-900">
+            Room {room.number}
+          </span>
           <p className="mt-0.5 text-xs text-zinc-500">{room.room_type}</p>
         </div>
 

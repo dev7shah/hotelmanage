@@ -76,7 +76,9 @@ def test_successful_checkout_preserves_history_and_cancels_stay_tasks(
     rooms = client.get("/api/v1/rooms").json()
     r104 = _room_by_number(rooms, "104")
 
-    checkout_resp = client.post(f"/api/v1/rooms/{r104['id']}/checkout")
+    checkout_url = f"/api/v1/rooms/{r104['id']}/checkout"
+    assert client.post(checkout_url).status_code == 422
+    checkout_resp = client.post(checkout_url, json={"stay_id": r104["current_stay_id"]})
     assert checkout_resp.status_code == 200
     updated = checkout_resp.json()
 
@@ -108,10 +110,14 @@ def test_repeated_checkout_returns_conflict_and_preserves_one_task(
     rooms = client.get("/api/v1/rooms").json()
     r101 = _room_by_number(rooms, "101")
 
-    first = client.post(f"/api/v1/rooms/{r101['id']}/checkout")
+    first = client.post(
+        f"/api/v1/rooms/{r101['id']}/checkout", json={"stay_id": r101["current_stay_id"]}
+    )
     assert first.status_code == 200
 
-    second = client.post(f"/api/v1/rooms/{r101['id']}/checkout")
+    second = client.post(
+        f"/api/v1/rooms/{r101['id']}/checkout", json={"stay_id": r101["current_stay_id"]}
+    )
     assert second.status_code == 409
     assert second.json()["code"] == "ROOM_NOT_OCCUPIED"
 
@@ -134,7 +140,7 @@ def test_concurrent_checkouts_create_exactly_one_turnover_task(
     def attempt_checkout() -> str:
         with TestSessionLocal() as session:
             try:
-                checkout_room(session, r101["id"])
+                checkout_room(session, r101["id"], r101["current_stay_id"])
                 return "ok"
             except ConflictError:
                 return "conflict"
@@ -263,7 +269,9 @@ def test_turnover_completion_and_service_task_completion(
     assert stayover_done.json()["room_status"] == RoomStatus.OCCUPIED
 
     # Full turnover flow on room 101: checkout -> assign -> complete -> ready
-    checked_out = client.post(f"/api/v1/rooms/{r101['id']}/checkout").json()
+    checked_out = client.post(
+        f"/api/v1/rooms/{r101['id']}/checkout", json={"stay_id": r101["current_stay_id"]}
+    ).json()
     turnover_id = checked_out["active_turnover_task"]["id"]
     client.patch(
         f"/api/v1/tasks/{turnover_id}/assignment",
@@ -284,14 +292,24 @@ def test_invalid_state_transitions(client: TestClient, db_session: Session) -> N
     r109 = _room_by_number(rooms, "109")  # occupied
 
     # Cannot check out a ready or unknown room
-    ready_checkout = client.post(f"/api/v1/rooms/{r102['id']}/checkout")
+    ready_checkout = client.post(
+        f"/api/v1/rooms/{r102['id']}/checkout", json={"stay_id": "inactive-stay"}
+    )
     assert ready_checkout.status_code == 409
     assert ready_checkout.json()["code"] == "ROOM_NOT_OCCUPIED"
-    assert client.post("/api/v1/rooms/99999/checkout").status_code == 404
+    assert (
+        client.post("/api/v1/rooms/99999/checkout", json={"stay_id": "unknown-stay"}).status_code
+        == 404
+    )
 
     # Completing cancelled task (cancelled on checkout) returns 409
     delivery_task_id = r104["pending_tasks"][0]["id"]
-    assert client.post(f"/api/v1/rooms/{r104['id']}/checkout").status_code == 200
+    assert (
+        client.post(
+            f"/api/v1/rooms/{r104['id']}/checkout", json={"stay_id": r104["current_stay_id"]}
+        ).status_code
+        == 200
+    )
     cancelled_complete = client.post(f"/api/v1/tasks/{delivery_task_id}/complete")
     assert cancelled_complete.status_code == 409
     assert cancelled_complete.json()["code"] == "TASK_NOT_PENDING"
@@ -340,7 +358,9 @@ def test_previous_stay_and_expired_notes_are_not_visible_on_active_room(
     ]
 
     # Check out and finish cleaning, then simulate a brand new stay checking in
-    dirty_104 = client.post(f"/api/v1/rooms/{r104['id']}/checkout").json()
+    dirty_104 = client.post(
+        f"/api/v1/rooms/{r104['id']}/checkout", json={"stay_id": r104["current_stay_id"]}
+    ).json()
     assert dirty_104["active_notes"] == []
     assert (
         client.post(f"/api/v1/tasks/{dirty_104['active_turnover_task']['id']}/complete").status_code

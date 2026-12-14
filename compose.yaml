@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: butler_dev_password
       POSTGRES_DB: butler
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - butler_pgdata:/var/lib/postgresql/data
       - ./backend/scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro

@@ -1,9 +1,8 @@
-import ipaddress
 from functools import lru_cache
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import AwareDatetime, BaseModel, SecretStr
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,11 +15,6 @@ def normalize_postgres_url(url: str) -> str:
     return url
 
 
-class WhatsAppStayBinding(BaseModel):
-    stay_id: str
-    verified_at: AwareDatetime
-
-
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -30,17 +24,9 @@ class Settings(BaseSettings):
     )
     hotel_timezone: str = "America/New_York"
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
-    guest_session_secret: str = ""
-    guest_demo_enabled: bool = False
-    guest_demo_room: str = "101"
-    legacy_web_requests_enabled: bool = False
-    whatsapp_enabled: bool = False
-    whatsapp_app_secret: SecretStr = SecretStr("")
-    whatsapp_verify_token: SecretStr = SecretStr("")
-    whatsapp_access_token: SecretStr = SecretStr("")
-    whatsapp_phone_number_id: str = ""
-    whatsapp_graph_version: str = ""
-    whatsapp_stay_bindings: dict[str, WhatsAppStayBinding] = {}
+    reviewer_key: SecretStr = SecretStr("")
+    booking_event_key: SecretStr = SecretStr("")
+    demo_reset_enabled: bool = False
 
     ai_provider: Literal["gemini", "groq"] = "gemini"
     gemini_api_key: str = ""
@@ -51,10 +37,6 @@ class Settings(BaseSettings):
 
     rate_limit_per_minute: int = 15
     ai_daily_limit: int = 500
-    trust_proxy_headers: bool = False
-    trusted_proxy_cidrs: str = (
-        "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10"
-    )
 
     @property
     def normalized_database_url(self) -> str:
@@ -75,17 +57,6 @@ class Settings(BaseSettings):
     @property
     def allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
-
-    @property
-    def trusted_proxy_networks(
-        self,
-    ) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
-        networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-        for raw in self.trusted_proxy_cidrs.split(","):
-            entry = raw.strip()
-            if entry:
-                networks.append(ipaddress.ip_network(entry, strict=False))
-        return tuple(networks)
 
     @property
     def hotel_tz(self) -> ZoneInfo:

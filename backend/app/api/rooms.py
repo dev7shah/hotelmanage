@@ -24,7 +24,6 @@ def get_rooms(
     response.headers["X-Hotel-Timezone"] = get_settings().hotel_timezone
     response.headers["X-Server-Time"] = datetime.now(UTC).isoformat()
     response.headers["X-Board-Snapshot-Time"] = snapshot_time.isoformat()
-    response.headers["Cache-Control"] = "no-store"
     return rooms
 
 
@@ -35,8 +34,6 @@ def get_room_detail(room_id: int, db: Annotated[Session, Depends(get_db)]) -> Ro
 
 @router.post("/{room_id}/checkout", response_model=RoomSummaryOut)
 def checkout_room(
-    room_id: int, db: Annotated[Session, Depends(get_db)], payload: RoomCheckoutIn | None = None
+    room_id: int, db: Annotated[Session, Depends(get_db)], payload: RoomCheckoutIn
 ) -> RoomSummaryOut:
-    return room_service.checkout_room(
-        db, room_id=room_id, expected_stay_id=payload.stay_id if payload else None
-    )
+    return room_service.checkout_room(db, room_id=room_id, expected_stay_id=payload.stay_id)

@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: "primary" | "success" | "secondary" | "outline" | "ghost";
+  variant?: "primary" | "success" | "secondary" | "outline";
   size?: "sm" | "md" | "lg";
 }
 
@@ -16,7 +16,6 @@ const variantClasses: Record<NonNullable<ButtonProps["variant"]>, string> = {
     "bg-[#F3F1ED] text-[#18181B] hover:bg-[#E7E4DD] border border-[#E6E4DE] disabled:opacity-50",
   outline:
     "bg-white text-[#18181B] border border-[#E6E4DE] hover:bg-[#FAF9F7] disabled:opacity-50",
-  ghost: "bg-transparent text-zinc-700 hover:bg-zinc-100 disabled:opacity-50",
 };
 
 const sizeClasses: Record<NonNullable<ButtonProps["size"]>, string> = {

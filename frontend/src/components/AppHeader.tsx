@@ -1,8 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 
-import { fetchGuestRequests } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface AppHeaderProps {
@@ -12,14 +10,6 @@ interface AppHeaderProps {
 }
 
 export function AppHeader({ rightActions, statusBar, subBar }: AppHeaderProps) {
-  const attentionQuery = useQuery({
-    queryKey: ["guest-requests", "attention"],
-    queryFn: () => fetchGuestRequests("attention"),
-    refetchInterval: 30_000,
-  });
-
-  const attentionCount = attentionQuery.data?.length ?? 0;
-
   return (
     <header className="sticky top-0 z-30 border-b border-[#E6E4DE] bg-white/95 backdrop-blur-xs">
       <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
@@ -59,23 +49,17 @@ export function AppHeader({ rightActions, statusBar, subBar }: AppHeaderProps) {
                 )
               }
             >
-              <span>Inbox</span>
-              {attentionCount > 0 ? (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-semibold text-white tabular-nums">
-                  {attentionCount}
-                </span>
-              ) : null}
+              Inbox
             </NavLink>
           </nav>
         </div>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <NavLink
-            to="/demo"
+            to="/guest"
             className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-zinc-600 hover:bg-[#F3F1ED] sm:px-3"
-            aria-label="Demo entry"
           >
-            Demo
+            Guest demo
           </NavLink>
           {rightActions}
         </div>

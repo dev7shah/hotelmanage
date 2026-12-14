@@ -9,7 +9,7 @@
 
 - **Modular Monolith:** One React/Vite SPA, one Python/FastAPI backend, one PostgreSQL database, and one structured-output LLM provider (`google-genai`).
 - **Single Source of Truth:** FastAPI + PostgreSQL enforce every room transition, task invariant, stay boundary, and AI extraction outcome. The frontend never derives authoritative room state locally.
-- **Keep Out:** No Redis, Kafka, Celery, microservices, vector databases, RAG, LangChain, autonomous agents, authentication/SSO, or dashboard analytics bloat.
+- **Keep Out:** Redis, queues, microservices, RAG, autonomous agents, account management, and dashboard analytics are outside the take-home scope.
 - **Explicit Deviations from Initial Draft:**
   - *LLM provider:* `AI_PROVIDER` selects one provider for the backend and live eval. Gemini uses `gemini-3.5-flash-lite` by default. Set `AI_PROVIDER=groq` and `GROQ_API_KEY` to use Groq's `openai/gpt-oss-20b`. Both providers implement the same extraction interface.
   - *No extra `activity_logs` or `/rooms/{id}/mark-cleaned` endpoints:* Operational continuity across cleaner reassignments uses `tasks`, `guest_requests`, `guest_notes`, and `booking_events`; completing a room's active `turnover_cleaning` task uses the canonical `POST /api/v1/tasks/{task_id}/complete` route.
@@ -202,12 +202,13 @@ Operational mutations lock the room first, then the tasks, guest requests or not
 | `GET` | `/health` | Readiness probe (`SELECT 1`) | `200` / `503` |
 | `GET` | `/api/v1/rooms` | Board rooms (optional `?status=`) with active turnover task, pending tasks, active notes, unresolved request count | `200` |
 | `GET` | `/api/v1/rooms/{room_id}` | Full room detail, tasks, active notes, and room guest requests | `200` / `404` |
-| `POST` | `/api/v1/rooms/{room_id}/checkout` | `occupied -> dirty`, cancel prior stay tasks, create 1 turnover task | `200` / `404` / `409` |
+| `POST` | `/api/v1/rooms/{room_id}/checkout` | Require the current `stay_id`, cancel prior stay tasks, and create one turnover task | `200` / `404` / `409` / `422` |
 | `GET` | `/api/v1/cleaners` | List seeded cleaners | `200` |
 | `PATCH` | `/api/v1/tasks/{task_id}/assignment` | Assign/reassign/unassign `cleaner_id` on a pending task | `200` / `404` / `409` / `422` |
 | `POST` | `/api/v1/tasks/{task_id}/complete` | Complete task; moves `dirty -> ready` iff `turnover_cleaning` | `200` / `404` / `409` |
 | `POST` | `/api/v1/guest-requests` | Rate-limited persist-first extraction (`room_id`, `message`, optional `external_message_id`) | `201` / `200` / `404` / `409` / `422` / `429` |
-| `GET` | `/api/v1/guest-requests` | List requests (`?status=needs_review\|received\|processed\|resolved` or `attention`) | `200` |
+| `GET` | `/api/v1/guest-requests` | Filter and page through the inbox with `status`, `limit`, and `offset` | `200` |
+| `GET` | `/api/v1/guest-requests/demo-room` | Return the demo's active room and stay for the typed request form | `200` / `404` |
 | `GET` | `/api/v1/guest-requests/{request_id}` | Single request with linked tasks/notes | `200` / `404` |
 | `POST` | `/api/v1/guest-requests/{request_id}/resolve` | Staff approve edited tasks/notes or dismiss (`409` if stay no longer active when adding tasks) | `200` / `404` / `409` / `422` |
 | `POST` | `/api/v1/demo/reset` | Explicitly confirmed demo reset restoring 10 rooms, 4 cleaners, initial tasks (never auto-run on startup) | `200` / `422` |
@@ -248,13 +249,14 @@ Operational mutations lock the room first, then the tasks, guest requests or not
        - If `room.status == 'dirty'` -> update `last_booking_event_*`, keep existing single turnover task (`applied`).
        - If `room.status == 'ready'` -> room was already cleaned after an earlier checkout without a new check-in; **do not reopen to `dirty`**, update `last_booking_event_*`, record `processing_result = 'ignored_redundant'`.
 - **Documented Limitations:** Simplified current-state reconciliation per room (LWW on `occurred_at`, `event_id` tie-breaker), not full historical event sourcing. Manual UI checkouts do not fabricate PMS timestamps, so historical PMS replays older than unrecorded manual activity assume PMS timestamps govern booking-stream ordering.
-- **Arrival Priority:** The API uses `HOTEL_TIMEZONE` to calculate `is_arriving_today` and `arrival_label`. Within each status group, today's arrivals come first, then future arrivals, then rooms without a current arrival. Arrival time and room number break ties. Demo reset seeds arrivals relative to the current hotel date.
+- **Arrival Priority:** The API uses `HOTEL_TIMEZONE` to calculate `is_arriving_today` and `arrival_label`. Within each status group, rooms booked for check-in today come first, then later bookings, then rooms without a current booking. `next_arrival_at` stores the scheduled check-in opening used for room prep. Room number breaks ties. Demo reset seeds bookings at 15:00 hotel-local time on their booking dates.
 
 ---
 
 ## 8. Security, Deployment & Evaluation
 
-- **Public Demo Hardening & Trusted Proxy Assumptions:** All secrets server-side; strict `ALLOWED_ORIGINS` CORS; `1..1000` char message bound; bounded single-attempt `10s` LLM timeout; in-memory sliding-window per-IP rate limiter (`RATE_LIMIT_PER_MINUTE` -> `429`, skipped on idempotent retries, and **never** reset by `/api/v1/demo/reset`) + daily LLM call cap (`AI_DAILY_LIMIT`, routing excess new submissions safely to `needs_review` so messages are never dropped). Direct peers never honor `X-Forwarded-For` (`TRUST_PROXY_HEADERS=false` by default); when hosted behind a managed reverse proxy such as Render (`TRUST_PROXY_HEADERS=true`), forwarding headers are accepted only from configured `TRUSTED_PROXY_CIDRS` and parsed right-to-left (stopping at the first untrusted client IP) so spoofed leftmost headers cannot bypass rate limiting. Single-process in-memory limiter resets on container restart and does not share counters across horizontally scaled replicas.
+- **Reviewer Access:** Operational routes require the shared reviewer key in an Authorization header. The reviewer opens a single link with the key in its URL fragment. Booking updates require a separate key, and destructive reseeding is explicitly enabled only for fictional demo data.
+- **Resource Limits:** The inbox is paginated, room history responses are bounded, and request bodies have a 64 KiB limit. The sliding-window limiter caps tracked peers and expires idle entries. Its counters and the daily AI budget are stored in a single process and reset on restart.
 - **Hosting Cold-Start UX:** Frontend detects slow initial API response (`> 3s`) or transient `502`/`503` on Render wakeup and shows a calm `"Waking housekeeping server..."` retry state rather than failing abruptly.
 - **Testing & AI Evaluation:**
   - Deterministic Pytest + HTTPX tests against **PostgreSQL** (`compose.yaml`) with mocked LLM covering all core invariants, concurrency races, stale-stay checks, and stretch booking-event edge cases.
