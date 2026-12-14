@@ -1,10 +1,10 @@
 from hmac import compare_digest
 from typing import Annotated
 
-from fastapi import Depends, Response
+from fastapi import Depends, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.config import Settings, get_settings
+from app.config import LOCAL_FRONTEND_ORIGINS, LOCAL_HOSTS, Settings, get_settings
 from app.errors import AppError
 
 bearer = HTTPBearer(auto_error=False)
@@ -26,6 +26,20 @@ def require_reviewer(credentials: Credentials, settings: Configuration, response
         credentials, settings.reviewer_key.get_secret_value(), "Open the shared reviewer link."
     )
     response.headers["Cache-Control"] = "no-store"
+
+
+def require_local_reviewer(
+    request: Request, credentials: Credentials, settings: Configuration, response: Response
+) -> None:
+    if (
+        request.client
+        and request.client.host in {"127.0.0.1", "::1"}
+        and request.url.hostname in LOCAL_HOSTS
+        and request.headers.get("origin") in (None, *LOCAL_FRONTEND_ORIGINS)
+    ):
+        response.headers["Cache-Control"] = "no-store"
+        return
+    require_reviewer(credentials, settings, response)
 
 
 def require_booking_sender(

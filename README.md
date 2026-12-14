@@ -14,11 +14,8 @@ uv sync --locked
 uv run --no-sync alembic upgrade head
 uv run --no-sync python -m app.seed
 
-export REVIEWER_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export BOOKING_EVENT_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 export DEMO_RESET_ENABLED=true
-printf 'Open http://127.0.0.1:5173/#review=%s\n' "$REVIEWER_KEY"
-uv run --no-sync uvicorn app.main:app --reload
+uv run --no-sync python -m app.dev
 ```
 
 In a second terminal from the repository root:
@@ -30,19 +27,23 @@ npm ci
 npm run dev
 ```
 
-Open the printed reviewer URL. The board, inbox, and Guest demo use that shared access in the current tab. Reviewers need only the URL. The key stays in a URL fragment and tab storage, and the frontend sends it in the Authorization header. Treat the reviewer URL as a credential, and use fictional data in the demo. Store the backend keys in server-side configuration. The booking endpoint uses its own key.
+Open http://127.0.0.1:5173/. The local launcher listens on loopback and requires a local database. The regular API entry point always checks the reviewer key, including when started on a developer's machine.
+
+On the hosted demo, the full reviewer URL opens the Board, Inbox, and Guest demo without an account or setup. Everyone with that link shares one fictional hotel and can see each other's changes. The front end reads the key from the URL fragment, stores it in the current tab, and sends it in the Authorization header. Share the full link privately with reviewers. The booking endpoint uses a separate server-side key.
 
 ## Demo
 
-1. Check out room 101. It moves to Dirty and gets one turnover task.
-2. Open the room, assign a cleaner, and mark the task done. The room moves to Ready.
-3. Open **Guest demo**, type “Can I have extra towels, and please skip cleaning today?”, and send. See the resulting task and note on the board, or review the preserved message in the Inbox if the provider was unavailable.
+1. Open **Guest demo** on a fresh board and send “Can I have extra towels, and please skip cleaning today?” The request uses room 101's active stay.
+2. Open room 101 to find the resulting task and note. If the provider is unavailable, open **Inbox** to review the preserved message and add the task and note manually.
+3. Check out room 101. It moves to Dirty with one turnover task. Assign a cleaner and mark the turnover done. The room moves to Ready.
 
-Demo reset works only when `DEMO_RESET_ENABLED=true`. It clears the shared fictional board and restores the ten sample rooms. Today's bookings come first within each status group. Demo rooms share a 15:00 hotel-local check-in opening.
+Demo reset works only when `DEMO_RESET_ENABLED=true`. It clears the shared fictional board and restores the ten sample rooms. Today's arrivals come first within each status group, using the hotel calendar and room number as the tie-breaker.
+
+The fictional hotel's defaults are `Europe/London`, check-in opens at `15:00`, and checkout is due by `11:00`. Set `HOTEL_TIMEZONE`, `HOTEL_CHECKIN_TIME`, and `HOTEL_CHECKOUT_TIME` on the API to change them. Seeded arrivals use check-in opening as the room-preparation target. A guest can arrive later or check out earlier. Room status follows checkout, check-in events, and task completion. The clock only updates timing labels.
 
 ### Booking update sample
 
-From a freshly seeded board, send these in order from a shell that has the configured `BOOKING_EVENT_KEY`:
+Set `BOOKING_EVENT_KEY` to a distinct random value of 32+ characters in the backend environment before startup. From a freshly seeded board, send these in order from a shell with the same value.
 
 ```sh
 while IFS= read -r event; do
@@ -71,6 +72,7 @@ uv run --no-sync ruff format --check .
 
 # From frontend/
 npm test
+npx --no-install tsc -b
 npm run build
 ```
 
@@ -78,7 +80,10 @@ The suite migrates the separate `TEST_DATABASE_URL`. Compose creates `butler_tes
 
 ## Deploy
 
-1. Create a dedicated fictional-demo database on Neon. Set Render's secret `DATABASE_URL` to its TLS connection string.
-2. Run the [Render blueprint](render.yaml) from the repo root. It applies migrations, seeds an empty database, generates the two access keys, and checks `/health`. Configure one AI provider on Render using [the backend environment example](backend/.env.example).
-3. On Vercel use `frontend` as the root directory, the Vite preset, and `dist` as the output. Set `VITE_API_URL` to the HTTPS Render origin, and set Render's `ALLOWED_ORIGINS` to the exact Vercel origin.
-4. Share `https://your-demo.example/#review=YOUR_REVIEWER_KEY`. Confirm the full walkthrough in a fresh browser tab. Keep the demo online for the required two weeks.
+1. Create a dedicated fictional-demo database on Neon Free. Set Render's secret `DATABASE_URL` to the Neon connection string with TLS enabled. [Neon plans](https://neon.com/docs/introduction/plans)
+2. Run the [Render blueprint](render.yaml) from the repo root. Its build installs locked Python dependencies, runs `alembic upgrade head`, and seeds an empty database. It generates separate reviewer and booking keys and uses `/health` to check connectivity. Set a provider key only in the backend environment when ready to verify live AI. [Backend environment](backend/.env.example)
+3. On Vercel use `frontend` as the root directory, the Vite preset, and `dist` as the output. Set `VITE_API_URL` to the HTTPS Render origin. Set Render's `ALLOWED_ORIGINS` to the exact Vercel production origin. If you change a Vite environment variable, rebuild. [Vite deployment](https://vercel.com/docs/frameworks/frontend/vite)
+4. Open a fresh browser profile with `https://your-demo.example/#review=YOUR_REVIEWER_KEY` and run the full walkthrough. Reload `/staff`, `/staff/inbox`, and `/guest`. Verify `/health` and that a room change survives an API restart. Confirm a real mixed request with the configured provider before describing AI as verified.
+5. Keep the demo available for at least two weeks. Render Free can sleep after 15 idle minutes, so the first load may take a minute. Neon Free can also suspend idle compute. Check remaining workspace quotas before sharing. [Render Free limits](https://render.com/docs/free) · [Neon Free limits](https://neon.com/docs/introduction/plans)
+
+See [architecture](docs/architecture.md) for the transaction model and [submission note](docs/submission-note.md) for the handoff.

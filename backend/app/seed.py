@@ -24,10 +24,10 @@ from app.models import (
 
 
 def hotel_day_end_utc(reference_utc: datetime, tz_name: str) -> datetime:
-    """Resolve end of the hotel-local calendar day (23:59:59) in UTC."""
+    """Return the exclusive end of the hotel-local day in UTC."""
     tz = ZoneInfo(tz_name)
-    local_dt = reference_utc.astimezone(tz)
-    end_local = datetime.combine(local_dt.date(), time(23, 59, 59), tzinfo=tz)
+    next_day = reference_utc.astimezone(tz).date() + timedelta(days=1)
+    end_local = datetime.combine(next_day, time.min, tzinfo=tz)
     return end_local.astimezone(UTC)
 
 
@@ -45,8 +45,8 @@ def _populate_seed_data(session: Session) -> None:
         day = local_now.date() + timedelta(days=days)
         return datetime.combine(day, local_time, tzinfo=local_now.tzinfo).astimezone(UTC)
 
-    today_check_in = at_hotel_time(0, time(15))
-    tomorrow_check_in = at_hotel_time(1, time(15))
+    today_check_in = at_hotel_time(0, settings.hotel_checkin_time)
+    tomorrow_check_in = at_hotel_time(1, settings.hotel_checkin_time)
 
     cleaners = [
         Cleaner(name="Elena Rostova"),

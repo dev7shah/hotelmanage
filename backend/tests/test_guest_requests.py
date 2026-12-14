@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
@@ -88,12 +88,8 @@ def test_successful_multi_intent_and_null_quantity(client: TestClient, db_sessio
     tz = ZoneInfo(settings.hotel_timezone)
     created_local = datetime.fromisoformat(body["created_at"]).astimezone(tz)
     valid_until_local = datetime.fromisoformat(body["notes"][0]["valid_until"]).astimezone(tz)
-    assert valid_until_local.date() == created_local.date()
-    assert (valid_until_local.hour, valid_until_local.minute, valid_until_local.second) == (
-        23,
-        59,
-        59,
-    )
+    assert valid_until_local.date() == created_local.date() + timedelta(days=1)
+    assert valid_until_local.time() == time.min
 
     # Room summary reflects the new task & active note immediately
     updated_101 = client.get(f"/api/v1/rooms/{r101['id']}").json()

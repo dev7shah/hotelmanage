@@ -19,9 +19,12 @@ def get_rooms(
     db: Annotated[Session, Depends(get_db)],
     status: Annotated[RoomStatus | None, Query()] = None,
 ) -> list[RoomSummaryOut]:
+    settings = get_settings()
     snapshot_time = datetime.now(UTC)
     rooms = room_service.list_rooms(db, status=status, now_utc=snapshot_time)
-    response.headers["X-Hotel-Timezone"] = get_settings().hotel_timezone
+    response.headers["X-Hotel-Timezone"] = settings.hotel_timezone
+    response.headers["X-Hotel-Checkin-Time"] = settings.hotel_checkin_time.strftime("%H:%M")
+    response.headers["X-Hotel-Checkout-Time"] = settings.hotel_checkout_time.strftime("%H:%M")
     response.headers["X-Server-Time"] = datetime.now(UTC).isoformat()
     response.headers["X-Board-Snapshot-Time"] = snapshot_time.isoformat()
     return rooms

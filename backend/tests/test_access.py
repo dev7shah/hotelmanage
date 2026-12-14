@@ -6,9 +6,11 @@ from fastapi import Response
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from sqlalchemy.orm import Session
 
 from app.api.access import require_booking_sender, require_reviewer
 from app.config import Settings, get_settings
+from app.database import get_db
 from app.errors import AppError
 from app.main import create_app
 from app.rate_limit import MAX_ACTIVE_CLIENTS, RequestRateLimiter
@@ -50,6 +52,36 @@ def test_review_routes_require_a_link_and_reset_has_its_own_switch() -> None:
             assert response.json()["code"] == "DEMO_RESET_DISABLED"
 
     asyncio.run(check())
+
+
+def test_keyless_development_requires_loopback_and_a_local_origin(db_session: Session) -> None:
+    app = create_app(local_development=True)
+    app.dependency_overrides[get_settings] = lambda: Settings(reviewer_key="", booking_event_key="")
+    app.dependency_overrides[get_db] = lambda: db_session
+    url = "http://127.0.0.1:8000"
+    path = "/api/v1/rooms"
+    local = TestClient(app, base_url=url, client=("127.0.0.1", 12345))
+    response = local.get(path, headers={"Origin": "http://localhost:5173"})
+    assert response.status_code == 200
+    assert len(response.json()) == 10
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert response.headers["cache-control"] == "no-store"
+    assert local.get(path, headers={"Origin": "https://public.example"}).status_code == 401
+    assert local.get(path, headers={"Host": "public.example"}).status_code == 401
+    remote = TestClient(app, base_url=url, client=("192.0.2.1", 12345))
+    assert remote.get(path).status_code == 401
+    assert local.post("/api/v1/booking-events", json={}).status_code == 401
+
+
+def test_hosted_app_requires_reviewer_key_even_on_loopback() -> None:
+    app = create_app()
+    client = TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 12345))
+    assert client.get("/api/v1/rooms").status_code == 401
+
+
+def test_request_body_limit_returns_413(client: TestClient) -> None:
+    response = client.post("/api/v1/demo/reset", json={"confirm": True, "padding": "x" * 65536})
+    assert response.status_code == 413
 
 
 def test_rate_limiter_expires_idle_clients_and_caps_active_clients() -> None:

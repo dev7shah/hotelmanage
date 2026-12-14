@@ -89,6 +89,8 @@ export async function fetchBoard() {
     clock,
     snapshotTime: Number.isFinite(snapshotTime) ? snapshotTime : clock?.serverTime,
     hotelTimezone: headers.get("X-Hotel-Timezone"),
+    checkinTime: headers.get("X-Hotel-Checkin-Time"),
+    checkoutTime: headers.get("X-Hotel-Checkout-Time"),
   };
 }
 

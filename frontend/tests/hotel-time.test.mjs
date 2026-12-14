@@ -21,22 +21,22 @@ test("advances from the server time without treating clock ticks as successful s
 });
 
 test("uses the scheduled check-in opening for the room prep countdown", () => {
-  const arrival = "2027-01-10T15:00:00-05:00";
-  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T18:59:59Z")), {
+  const arrival = "2027-01-10T15:00:00Z";
+  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T13:59:59Z")), {
     label: "Check-in opens in 1h 1m", urgency: "scheduled",
   });
-  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T19:00:00Z")), {
+  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T14:00:00Z")), {
     label: "Room prep due in 1h", urgency: "soon",
   });
-  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T19:59:30Z")), {
+  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-10T14:59:30Z")), {
     label: "Room prep due in <1m", urgency: "soon",
   });
-  assert.equal(getArrivalTiming(arrival, false, Date.parse("2027-01-10T19:59:30Z")).urgency, "scheduled");
+  assert.equal(getArrivalTiming(arrival, false, Date.parse("2027-01-10T14:59:30Z")).urgency, "scheduled");
   assert.equal(getArrivalTiming(null, true, Date.parse(arrival)), null);
 });
 
 test("dirty rooms remain visibly overdue after the hotel date changes", () => {
-  const arrival = "2027-01-10T23:55:00-05:00";
+  const arrival = "2027-01-10T23:55:00Z";
   const due = Date.parse(arrival);
   assert.deepEqual(getArrivalTiming(arrival, true, due), {
     label: "Room prep due now", urgency: "overdue",
@@ -44,7 +44,7 @@ test("dirty rooms remain visibly overdue after the hotel date changes", () => {
   assert.deepEqual(getArrivalTiming(arrival, true, due + 1), {
     label: "Room prep overdue <1m", urgency: "overdue",
   });
-  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-11T05:10:00Z")), {
+  assert.deepEqual(getArrivalTiming(arrival, true, Date.parse("2027-01-11T00:10:00Z")), {
     label: "Room prep overdue 15m", urgency: "overdue",
   });
   assert.equal(getArrivalTiming(arrival, false, due + 1), null);
@@ -60,13 +60,15 @@ test("converts midnight and the calendar day in the configured hotel timezone", 
 });
 
 test("display time follows DST while countdowns measure real elapsed time", () => {
-  const hotel = createHotelFormatters("America/New_York");
-  const before = Date.parse("2026-03-08T06:59:00Z");
-  const arrival = "2026-03-08T07:00:00Z";
-  assert.equal(hotel.time.format(before), "01:59");
-  assert.equal(hotel.time.format(Date.parse(arrival)), "03:00");
+  const hotel = createHotelFormatters("Europe/London");
+  const before = Date.parse("2026-03-29T00:59:00Z");
+  const arrival = "2026-03-29T01:00:00Z";
+  assert.equal(hotel.time.format(before), "00:59");
+  assert.equal(hotel.time.format(Date.parse(arrival)), "02:00");
   assert.equal(hotel.day.format(before), hotel.day.format(Date.parse(arrival)));
   assert.equal(getArrivalTiming(arrival, true, before).label, "Room prep due in 1m");
+  assert.equal(hotel.time.format(Date.parse("2026-10-25T00:59:00Z")), "01:59");
+  assert.equal(hotel.time.format(Date.parse("2026-10-25T01:00:00Z")), "01:00");
 });
 
 test("ages turnover and request timestamps and expires notes at the recorded instant", () => {

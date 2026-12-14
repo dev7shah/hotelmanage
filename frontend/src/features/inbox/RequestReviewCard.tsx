@@ -208,6 +208,7 @@ export function RequestReviewCard({ request, now }: RequestReviewCardProps) {
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-11"
                 disabled={!request.is_current_stay || resolveMutation.isPending}
                 onClick={() =>
                   setTasks((prev) => [
@@ -307,6 +308,7 @@ export function RequestReviewCard({ request, now }: RequestReviewCardProps) {
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-11"
                 disabled={!request.is_current_stay || resolveMutation.isPending}
                 onClick={() =>
                   setNotes((prev) => [
@@ -402,6 +404,7 @@ export function RequestReviewCard({ request, now }: RequestReviewCardProps) {
           <div className="space-y-2.5">
             <input
               type="text"
+              aria-label="Staff resolution note"
               placeholder="Optional staff resolution note (e.g. routed to maintenance)"
               value={resolutionNote}
               disabled={resolveMutation.isPending}

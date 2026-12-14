@@ -13,14 +13,14 @@ from app.api import (
     rooms,
     tasks,
 )
-from app.api.access import require_booking_sender, require_reviewer
-from app.config import get_settings
+from app.api.access import require_booking_sender, require_local_reviewer, require_reviewer
+from app.config import LOCAL_FRONTEND_ORIGINS, get_settings
 from app.errors import AppError
 
 logger = logging.getLogger(__name__)
 
 
-def create_app() -> FastAPI:
+def create_app(*, local_development: bool = False) -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title="Butler AI Housekeeping Board",
@@ -31,11 +31,19 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.allowed_origins_list,
+        allow_origins=list(LOCAL_FRONTEND_ORIGINS)
+        if local_development
+        else settings.allowed_origins_list,
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Hotel-Timezone", "X-Server-Time", "X-Board-Snapshot-Time"],
+        expose_headers=[
+            "X-Hotel-Timezone",
+            "X-Hotel-Checkin-Time",
+            "X-Hotel-Checkout-Time",
+            "X-Server-Time",
+            "X-Board-Snapshot-Time",
+        ],
     )
 
     @app.exception_handler(AppError)
@@ -55,8 +63,9 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(health.router)
+    reviewer_access = require_local_reviewer if local_development else require_reviewer
     for router in (rooms.router, cleaners.router, tasks.router, requests.router, demo.router):
-        app.include_router(router, dependencies=[Depends(require_reviewer)])
+        app.include_router(router, dependencies=[Depends(reviewer_access)])
     app.include_router(booking_events.router, dependencies=[Depends(require_booking_sender)])
 
     return app

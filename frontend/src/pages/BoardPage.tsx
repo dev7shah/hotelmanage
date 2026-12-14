@@ -143,6 +143,11 @@ export function BoardPage() {
                 {roomsQuery.isPending ? "Loading hotel time" : "Hotel time unavailable"}
               </span>
             )}
+            {board?.checkinTime && board.checkoutTime ? (
+              <span className="order-last basis-full tabular-nums text-zinc-500 sm:order-none sm:basis-auto">
+                Check-in {board.checkinTime} · Checkout due {board.checkoutTime}
+              </span>
+            ) : null}
             <div className="flex flex-wrap items-center gap-x-1.5 text-zinc-500">
               {roomsQuery.isError ? <span className="font-medium text-red-800">Sync failed</span> : null}
               <span>{lastSynced}</span>

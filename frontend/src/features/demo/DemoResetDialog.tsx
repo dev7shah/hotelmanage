@@ -44,7 +44,7 @@ export function DemoResetDialog({ onResetComplete }: DemoResetDialogProps) {
       }}
     >
       <Dialog.Trigger asChild>
-        <Button variant="outline" size="sm" className="min-h-10 shrink-0">
+        <Button variant="outline" size="sm" className="min-h-11 shrink-0">
           <RotateCcw className="h-3.5 w-3.5" />
           <span>Reset demo</span>
         </Button>

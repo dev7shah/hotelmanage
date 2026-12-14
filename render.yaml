@@ -20,7 +20,11 @@ services:
       - key: ALLOWED_ORIGINS
         sync: false
       - key: HOTEL_TIMEZONE
-        value: America/New_York
+        value: Europe/London
+      - key: HOTEL_CHECKIN_TIME
+        value: "15:00"
+      - key: HOTEL_CHECKOUT_TIME
+        value: "11:00"
       - key: REVIEWER_KEY
         generateValue: true
       - key: BOOKING_EVENT_KEY

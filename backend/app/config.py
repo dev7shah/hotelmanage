@@ -1,9 +1,13 @@
+from datetime import time
 from functools import lru_cache
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+LOCAL_FRONTEND_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
 
 
 def normalize_postgres_url(url: str) -> str:
@@ -22,8 +26,10 @@ class Settings(BaseSettings):
     test_database_url: str = (
         "postgresql+psycopg://butler:butler_dev_password@localhost:5432/butler_test"
     )
-    hotel_timezone: str = "America/New_York"
-    allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    hotel_timezone: str = "Europe/London"
+    hotel_checkin_time: time = time(15)
+    hotel_checkout_time: time = time(11)
+    allowed_origins: str = ",".join(LOCAL_FRONTEND_ORIGINS)
     reviewer_key: SecretStr = SecretStr("")
     booking_event_key: SecretStr = SecretStr("")
     demo_reset_enabled: bool = False
@@ -37,6 +43,13 @@ class Settings(BaseSettings):
 
     rate_limit_per_minute: int = 15
     ai_daily_limit: int = 500
+
+    @field_validator("hotel_checkin_time", "hotel_checkout_time")
+    @classmethod
+    def validate_local_time(cls, value: time) -> time:
+        if value.tzinfo is not None or value.second or value.microsecond:
+            raise ValueError("Hotel policy times must be local times in HH:MM format.")
+        return value
 
     @property
     def normalized_database_url(self) -> str:
