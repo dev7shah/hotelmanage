@@ -19,6 +19,7 @@ export function RoomCard({ room, now, onSelect }: RoomCardProps) {
   return (
     <button
       type="button"
+      id={`room-card-${room.id}`}
       onClick={() => onSelect(room)}
       data-testid={`room-card-${room.number}`}
       className={cn(

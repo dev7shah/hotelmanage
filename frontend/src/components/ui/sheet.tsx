@@ -29,9 +29,13 @@ export function ResponsiveSheet({
             opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           }}
           onCloseAutoFocus={(event) => {
-            if (opener.current?.isConnected && opener.current.getClientRects().length > 0) {
+            // Status changes can move the card to another column and replace its DOM node.
+            const target = opener.current?.isConnected
+              ? opener.current
+              : opener.current?.id ? document.getElementById(opener.current.id) : null;
+            if (target && target.getClientRects().length > 0) {
               event.preventDefault();
-              opener.current.focus();
+              target.focus();
             }
           }}
           className={

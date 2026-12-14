@@ -1,8 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.errors import ConflictError
@@ -17,11 +19,58 @@ from app.models import (
     TaskType,
 )
 from app.services.rooms import checkout_room
+from app.services.tasks import complete_task
 from tests.conftest import TestSessionLocal
 
 
 def _room_by_number(rooms: list[dict], number: str) -> dict:
     return next(room for room in rooms if room["number"] == number)
+
+
+def test_concurrent_completion_changes_turnover_status_once(db_session: Session) -> None:
+    room = db_session.scalar(select(Room).where(Room.status == RoomStatus.DIRTY))
+    assert room is not None
+    task = db_session.scalar(
+        select(Task).where(Task.room_id == room.id, Task.type == TaskType.TURNOVER_CLEANING)
+    )
+    assert task is not None
+
+    def attempt(task_id: int) -> str:
+        with TestSessionLocal() as session:
+            try:
+                return complete_task(session, task_id).room_status
+            except ConflictError as exc:
+                return exc.code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert set(pool.map(attempt, (task.id, task.id))) == {"ready", "TASK_NOT_PENDING"}
+    db_session.refresh(room)
+    db_session.refresh(task)
+    assert room.status == RoomStatus.READY
+    assert task.status == TaskStatus.COMPLETED
+
+
+@pytest.mark.parametrize(("duplicate", "sqlstate"), [(True, "23505"), (False, "23503")])
+def test_invalid_turnover_rolls_back_room_changes(
+    db_session: Session, duplicate: bool, sqlstate: str
+) -> None:
+    with pytest.raises(IntegrityError) as error, db_session.begin():
+        room = db_session.scalar(select(Room).where(Room.status == RoomStatus.DIRTY))
+        assert room is not None
+        room_id = room.id
+        next_arrival = room.next_arrival_at
+        room.next_arrival_at = datetime(2031, 1, 1, tzinfo=UTC)
+        db_session.flush()
+        db_session.add(
+            Task(
+                room_id=room_id if duplicate else -1,
+                type=TaskType.TURNOVER_CLEANING,
+                description="Invalid extra turnover",
+            )
+        )
+    assert error.value.orig.sqlstate == sqlstate
+    restored = db_session.get(Room, room_id)
+    assert restored is not None and restored.next_arrival_at == next_arrival
 
 
 def test_room_retrieval_and_seeded_data(client: TestClient) -> None:

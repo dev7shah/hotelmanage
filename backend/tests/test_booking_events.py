@@ -28,6 +28,16 @@ def _room(client: TestClient, number: str) -> dict:
     return next(room for room in client.get("/api/v1/rooms").json() if room["number"] == number)
 
 
+def test_invalid_booking_payload_cannot_change_a_room(client: TestClient) -> None:
+    before = _room(client, "101")
+    assert _post(client, "invalid-type", "cancel", "101").status_code == 422
+    assert _post(client, "invalid-time", "checkout", "101", "not-a-date").status_code == 422
+    after = _room(client, "101")
+    assert after["status"] == before["status"]
+    assert after["current_stay_id"] == before["current_stay_id"]
+    assert after["active_turnover_task"] == before["active_turnover_task"]
+
+
 def test_butler_sample_updates(client: TestClient, db_session: Session) -> None:
     sequence = [
         ("e1", "checkout", "101", EVENT_TIME, "applied"),

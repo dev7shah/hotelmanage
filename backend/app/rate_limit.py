@@ -21,9 +21,9 @@ class RequestRateLimiter:
         self._daily_ai_calls: int = 0
 
     def check_ip_rate_limit(self, client_ip: str, now_ts: float | None = None) -> bool:
-        now = now_ts if now_ts is not None else monotonic()
-        cutoff = now - 60.0
         with self._lock:
+            now = now_ts if now_ts is not None else monotonic()
+            cutoff = now - 60.0
             while self._ip_hits and next(iter(self._ip_hits.values()))[-1] <= cutoff:
                 self._ip_hits.popitem(last=False)
 
@@ -41,8 +41,8 @@ class RequestRateLimiter:
             return True
 
     def try_consume_ai_call(self, now_dt: datetime | None = None) -> bool:
-        today = (now_dt or datetime.now(UTC)).date().isoformat()
         with self._lock:
+            today = (now_dt or datetime.now(UTC)).date().isoformat()
             if self._daily_date != today:
                 self._daily_date = today
                 self._daily_ai_calls = 0
