@@ -1,15 +1,24 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Clock, RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { AppHeader } from "@/components/AppHeader";
 import { StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DemoClockControl } from "@/features/demo/DemoClockControl";
 import { DemoResetDialog } from "@/features/demo/DemoResetDialog";
 import { RoomCard } from "@/features/rooms/RoomCard";
 import { RoomDetailSheet } from "@/features/rooms/RoomDetailSheet";
 import { ApiError, fetchBoard, fetchCleaners } from "@/lib/api";
-import { createHotelFormatters, formatRelativeAge } from "@/lib/hotel-time";
+import {
+  createHotelDateTimeInput,
+  createHotelFormatters,
+  formatRelativeAge,
+  getBoardTime,
+  getDemoArrival,
+  getDemoHotelHours,
+  sortDemoArrivals,
+} from "@/lib/hotel-time";
 import { useClock } from "@/lib/use-clock";
 import { cn } from "@/lib/utils";
 import type { RoomStatus, RoomSummary } from "@/types/api";
@@ -30,6 +39,7 @@ export function BoardPage() {
   const [mobileTab, setMobileTab] = useState<MobileTab>("all");
   const [cleanerFilter, setCleanerFilter] = useState<string>("all");
   const [slowWakeup, setSlowWakeup] = useState(false);
+  const [demoNow, setDemoNow] = useState<number | null>(null);
 
   const roomsQuery = useQuery({
     queryKey: ["rooms"],
@@ -39,12 +49,17 @@ export function BoardPage() {
 
   const board = roomsQuery.data;
   const hotelTimezone = board?.hotelTimezone;
-  const now = useClock(board?.clock);
+  const liveNow = useClock(board?.clock);
+  const now = getBoardTime(liveNow, demoNow);
   const hotelFormatters = useMemo(
     () => hotelTimezone ? createHotelFormatters(hotelTimezone) : null,
     [hotelTimezone],
   );
-  const hotelDay = hotelFormatters?.day.format(now);
+  const hotelTimeInput = useMemo(
+    () => hotelTimezone ? createHotelDateTimeInput(hotelTimezone) : null,
+    [hotelTimezone],
+  );
+  const hotelDay = hotelFormatters?.day.format(liveNow);
   const snapshotDay = board?.snapshotTime !== undefined
     ? hotelFormatters?.day.format(board.snapshotTime)
     : undefined;
@@ -72,7 +87,14 @@ export function BoardPage() {
     staleTime: 60_000,
   });
 
-  const rooms = board?.rooms ?? [];
+  const liveRooms = board?.rooms;
+  const rooms = useMemo(() => {
+    if (!liveRooms || demoNow === null || !hotelFormatters) return liveRooms ?? [];
+    return sortDemoArrivals(
+      liveRooms.map((room) => getDemoArrival(room, demoNow, hotelFormatters)),
+      demoNow,
+    );
+  }, [liveRooms, demoNow, hotelFormatters]);
   const cleaners = cleanersQuery.data ?? [];
 
   const filteredRooms = useMemo(() => {
@@ -106,7 +128,7 @@ export function BoardPage() {
   );
 
   const lastSynced = roomsQuery.dataUpdatedAt
-    ? `Last synced ${formatRelativeAge(board?.clock?.serverTime ?? roomsQuery.dataUpdatedAt, now)}`
+    ? `Last synced ${formatRelativeAge(board?.clock?.serverTime ?? roomsQuery.dataUpdatedAt, liveNow)}`
     : "Awaiting first sync";
 
   return (
@@ -129,15 +151,15 @@ export function BoardPage() {
         }
         statusBar={
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 pb-2 text-xs sm:px-6">
-            {hotelFormatters ? (
-              <div className="flex items-center gap-1.5 text-zinc-600" title={hotelTimezone ?? undefined}>
-                <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Hotel</span>
-                <time dateTime={new Date(now).toISOString()} className="font-semibold tabular-nums text-zinc-900">
-                  {hotelFormatters.time.format(now)}
-                </time>
-                <span>{hotelFormatters.date.format(now)}</span>
-              </div>
+            {hotelFormatters && hotelTimeInput && hotelTimezone ? (
+              <DemoClockControl
+                liveNow={liveNow}
+                demoNow={demoNow}
+                onChange={setDemoNow}
+                timeZone={hotelTimezone}
+                hotel={hotelFormatters}
+                input={hotelTimeInput}
+              />
             ) : (
               <span className="text-zinc-500">
                 {roomsQuery.isPending ? "Loading hotel time" : "Hotel time unavailable"}
@@ -145,7 +167,9 @@ export function BoardPage() {
             )}
             {board?.checkinTime && board.checkoutTime ? (
               <span className="order-last basis-full tabular-nums text-zinc-500 sm:order-none sm:basis-auto">
-                Check-in {board.checkinTime} · Checkout due {board.checkoutTime}
+                {demoNow !== null && hotelFormatters
+                  ? getDemoHotelHours(hotelFormatters.time.format(now), board.checkoutTime, board.checkinTime)
+                  : `Check-in ${board.checkinTime} · Checkout due ${board.checkoutTime}`}
               </span>
             ) : null}
             <div className="flex flex-wrap items-center gap-x-1.5 text-zinc-500">
@@ -316,6 +340,7 @@ export function BoardPage() {
         room={selectedRoom}
         cleaners={cleaners}
         now={now}
+        isDemoTime={demoNow !== null}
         hotelFormatters={hotelFormatters}
         open={selectedRoom !== null}
         onOpenChange={(open) => {

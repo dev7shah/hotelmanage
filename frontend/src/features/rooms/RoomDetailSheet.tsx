@@ -14,20 +14,27 @@ import {
   completeTask,
   fetchRoomDetail,
 } from "@/lib/api";
-import { formatDirtyElapsed, formatRelativeAge, isPreferenceCurrent } from "@/lib/hotel-time";
+import {
+  createHotelFormatters,
+  formatDirtyElapsed,
+  formatRelativeAge,
+  getDemoArrival,
+  isPreferenceCurrent,
+} from "@/lib/hotel-time";
 import type { Cleaner, RoomDetail, RoomSummary, Task } from "@/types/api";
 
 interface RoomDetailSheetProps {
   room: RoomSummary | null;
   cleaners: Cleaner[];
   now: number;
-  hotelFormatters: { date: Intl.DateTimeFormat; time: Intl.DateTimeFormat } | null;
+  isDemoTime: boolean;
+  hotelFormatters: ReturnType<typeof createHotelFormatters> | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
 export function RoomDetailSheet({
-  room, cleaners, now, hotelFormatters, open, onOpenChange,
+  room, cleaners, now, isDemoTime, hotelFormatters, open, onOpenChange,
 }: RoomDetailSheetProps) {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -122,6 +129,9 @@ export function RoomDetailSheet({
   const activeNotes = currentRoom.active_notes.filter(
     (note) => isPreferenceCurrent(note.valid_until, now),
   );
+  const arrivalRoom = isDemoTime && hotelFormatters
+    ? getDemoArrival(currentRoom, now, hotelFormatters)
+    : currentRoom;
 
   return (
     <ResponsiveSheet
@@ -134,7 +144,10 @@ export function RoomDetailSheet({
         {/* Status & Arrival row */}
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={currentRoom.status} />
-          <RoomArrivalTag room={currentRoom} now={now} />
+          <RoomArrivalTag room={arrivalRoom} now={now} />
+          {isDemoTime && hotelFormatters ? (
+            <Tag tone="amber">Demo Time · {hotelFormatters.time.format(now)}</Tag>
+          ) : null}
           {currentRoom.unresolved_request_count > 0 ? (
             <Link to="/staff/inbox" onClick={() => onOpenChange(false)}>
               <Tag tone="amber">
@@ -143,9 +156,9 @@ export function RoomDetailSheet({
             </Link>
           ) : null}
         </div>
-        {currentRoom.arrival_label && currentRoom.next_arrival_at ? (
+        {arrivalRoom.arrival_label && arrivalRoom.next_arrival_at ? (
           <p className="-mt-3 text-xs text-zinc-500">
-            <time dateTime={currentRoom.next_arrival_at}>{currentRoom.arrival_label}</time>
+            <time dateTime={arrivalRoom.next_arrival_at}>{arrivalRoom.arrival_label}</time>
           </p>
         ) : null}
 

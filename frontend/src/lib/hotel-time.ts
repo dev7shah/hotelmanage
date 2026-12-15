@@ -10,6 +10,10 @@ export function estimateServerTime(anchor: ClockAnchor | null | undefined, wallT
   return anchor ? anchor.serverTime + Math.max(0, wallTime - anchor.receivedAt) : wallTime;
 }
 
+export function getBoardTime(liveNow: number, demoNow: number | null): number {
+  return demoNow ?? liveNow;
+}
+
 export function createHotelFormatters(timeZone: string) {
   return {
     time: new Intl.DateTimeFormat("en-GB", {
@@ -31,6 +35,81 @@ export function createHotelFormatters(timeZone: string) {
       day: "2-digit",
     }),
   };
+}
+
+export function createHotelDateTimeInput(timeZone: string) {
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+
+  function format(instant: number): string {
+    const { year, month, day, hour, minute } = Object.fromEntries(
+      formatter.formatToParts(instant).map(({ type, value }) => [type, value]),
+    );
+    return `${year.padStart(4, "0")}-${month}-${day}T${hour}:${minute}`;
+  }
+
+  function parse(value: string): number | null {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
+    const naive = Date.parse(`${value}:00Z`);
+    if (!Number.isFinite(naive)) return null;
+
+    // Probe both sides of a clock change. Repeated minutes use the earlier occurrence.
+    for (const probe of [naive - 24 * HOUR, naive + 24 * HOUR]) {
+      const localAsUtc = Date.parse(`${format(probe)}:00Z`);
+      const candidate = naive - (localAsUtc - probe);
+      if (Number.isFinite(candidate) && format(candidate) === value) return candidate;
+    }
+    return null;
+  }
+
+  return { format, parse };
+}
+
+type ArrivalRoom = {
+  number: string;
+  next_arrival_at: string | null;
+  is_arriving_today: boolean;
+  arrival_label: string | null;
+};
+
+export function getDemoArrival<T extends ArrivalRoom>(
+  room: T,
+  now: number,
+  hotel: ReturnType<typeof createHotelFormatters>,
+): T {
+  if (!room.next_arrival_at) return room;
+  const arrival = Date.parse(room.next_arrival_at);
+  const isToday = hotel.day.format(arrival) === hotel.day.format(now);
+  return {
+    ...room,
+    is_arriving_today: isToday,
+    arrival_label: `Check-in ${isToday ? "today" : hotel.date.format(arrival)} at ${hotel.time.format(arrival)}`,
+  };
+}
+
+export function sortDemoArrivals<T extends ArrivalRoom>(rooms: T[], now: number): T[] {
+  const priority = (room: T) => {
+    const arrival = room.next_arrival_at ? Date.parse(room.next_arrival_at) : Infinity;
+    return room.is_arriving_today || arrival >= now ? arrival : Infinity;
+  };
+  return [...rooms].sort(
+    (a, b) =>
+      Number(b.is_arriving_today) - Number(a.is_arriving_today) ||
+      priority(a) - priority(b) ||
+      a.number.localeCompare(b.number),
+  );
+}
+
+export function getDemoHotelHours(localTime: string, checkout: string, checkin: string): string {
+  return `Daily checkout deadline ${checkout}${localTime >= checkout ? " (reached)" : ""} · ` +
+    (localTime >= checkin ? `Check-in open since ${checkin}` : `Check-in opens at ${checkin}`);
 }
 
 function formatMinutes(minutes: number): string {
