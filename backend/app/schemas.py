@@ -36,6 +36,8 @@ class TaskOut(BaseModel):
     type: TaskType
     description: str
     quantity: int | None
+    estimated_minutes: int | None = None
+    due_at: datetime | None = None
     status: TaskStatus
     created_at: datetime
     completed_at: datetime | None
@@ -57,6 +59,7 @@ class GuestNoteOut(BaseModel):
 class RoomSummaryOut(BaseModel):
     id: int
     number: str
+    floor: int
     room_type: str
     status: RoomStatus
     current_stay_id: str | None
@@ -85,7 +88,168 @@ class RoomGuestRequestOut(BaseModel):
 
 class RoomDetailOut(RoomSummaryOut):
     tasks: list[TaskOut]
+    tasks_total: int = 0
     guest_requests: list[RoomGuestRequestOut]
+
+
+PriorityLevel = Literal["urgent", "high", "normal", "low"]
+
+
+class FloorSummaryOut(BaseModel):
+    floor: int
+    total: int
+    occupied: int
+    dirty: int
+    ready: int
+    overdue: int
+    unassigned_dirty: int
+    arrivals_today: int
+    pending_tasks: int
+
+
+class HotelOverviewOut(BaseModel):
+    total_rooms: int
+    occupied_rooms: int
+    dirty_rooms: int
+    ready_rooms: int
+    arrivals_today: int
+    overdue_rooms: int
+    unassigned_dirty_rooms: int
+    pending_tasks: int
+    unresolved_requests: int
+    floors: list[FloorSummaryOut]
+
+
+class RoomTileOut(BaseModel):
+    id: int
+    number: str
+    floor: int
+    room_type: str
+    status: RoomStatus
+    current_stay_id: str | None
+    next_arrival_at: datetime | None
+    is_arriving_today: bool
+    arrival_label: str | None
+    assigned_cleaner_id: int | None
+    assigned_cleaner_name: str | None
+    turnover_task_id: int | None
+    turnover_created_at: datetime | None
+    pending_task_count: int
+    service_task_count: int
+    has_unassigned_cleaning: bool
+    has_pending_guest_request: bool
+    unresolved_request_count: int
+    has_guest_preferences: bool
+    has_skip_cleaning: bool
+    is_overdue: bool
+    is_due_soon: bool
+    priority_tier: PriorityLevel
+
+
+class RoomBoardOut(BaseModel):
+    rooms: list[RoomTileOut]
+    total: int
+    floors: list[FloorSummaryOut]
+
+
+class RoomListItemOut(RoomTileOut):
+    priority_rank: int
+    priority_reason: str
+
+
+class RoomListPageOut(BaseModel):
+    items: list[RoomListItemOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class TaskSummaryOut(BaseModel):
+    total_pending: int
+    unassigned: int
+    assigned: int
+    completed_today: int
+    urgent: int
+
+
+class TaskBoardItemOut(BaseModel):
+    id: int
+    room_id: int
+    room_number: str
+    room_floor: int
+    room_type: str
+    room_status: RoomStatus
+    stay_id: str | None
+    assigned_cleaner_id: int | None
+    assigned_cleaner_name: str | None
+    source_request_id: int | None
+    type: TaskType
+    description: str
+    quantity: int | None
+    estimated_minutes: int | None = None
+    due_at: datetime | None = None
+    status: TaskStatus
+    created_at: datetime
+    completed_at: datetime | None
+    arrival_deadline: datetime | None = None
+    priority_tier: PriorityLevel
+    priority_rank: int
+    priority_reason: str
+    guest_notes: list[GuestNoteOut]
+    has_skip_cleaning: bool
+
+
+class TaskPageOut(BaseModel):
+    items: list[TaskBoardItemOut]
+    total: int
+    limit: int
+    offset: int
+    summary: TaskSummaryOut
+
+
+class BulkTaskAssignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_ids: list[int] = Field(min_length=1, max_length=100)
+    cleaner_id: int | None = None
+
+    @field_validator("task_ids")
+    @classmethod
+    def validate_unique_positive_ids(cls, value: list[int]) -> list[int]:
+        deduped = list(dict.fromkeys(value))
+        if any(task_id <= 0 for task_id in deduped):
+            raise ValueError("Task IDs must be positive integers.")
+        return deduped
+
+
+class BulkTaskAssignOut(BaseModel):
+    updated_count: int
+    cleaner: CleanerOut | None
+    tasks: list[TaskOut]
+
+
+class CleanerWorkloadItemOut(BaseModel):
+    id: int
+    name: str
+    pending_count: int
+    turnover_pending_count: int
+    service_pending_count: int
+    urgent_pending_count: int
+    completed_today_count: int
+    floors: list[int]
+
+
+class UnassignedWorkloadOut(BaseModel):
+    total_pending: int
+    turnover_pending: int
+    service_pending: int
+    urgent_pending: int
+
+
+class CleanerWorkloadOut(BaseModel):
+    cleaners: list[CleanerWorkloadItemOut]
+    unassigned: UnassignedWorkloadOut
+    average_pending_per_cleaner: float
 
 
 class TaskAssignIn(BaseModel):
@@ -207,6 +371,7 @@ class GuestRequestOut(BaseModel):
     id: int
     room_id: int
     room_number: str
+    room_floor: int = 1
     room_type: str
     stay_id: str
     is_current_stay: bool

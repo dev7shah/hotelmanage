@@ -11,9 +11,18 @@ import {
   getBoardTime,
   getDemoArrival,
   getDemoHotelHours,
+  getDueTiming,
   isPreferenceCurrent,
   sortDemoArrivals,
 } from "../src/lib/hotel-time.ts";
+
+test("task badges switch from scheduled to due soon, due now and overdue", () => {
+  assert.equal(getDueTiming(3_600_001), null);
+  assert.deepEqual(getDueTiming(3_600_000), { label: "Due in 1h", urgency: "soon" });
+  assert.deepEqual(getDueTiming(0), { label: "Due now", urgency: "overdue" });
+  assert.deepEqual(getDueTiming(-1), { label: "Overdue <1m", urgency: "overdue" });
+  assert.equal(getDueTiming(-80 * 60_000).label, "Overdue 1h 20m");
+});
 
 test("holds demo time independently and returns to the latest live clock", () => {
   const live = Date.parse("2027-01-10T13:30:00Z");

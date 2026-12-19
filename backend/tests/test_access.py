@@ -63,7 +63,7 @@ def test_keyless_development_requires_loopback_and_a_local_origin(db_session: Se
     local = TestClient(app, base_url=url, client=("127.0.0.1", 12345))
     response = local.get(path, headers={"Origin": "http://localhost:5173"})
     assert response.status_code == 200
-    assert len(response.json()) == 10
+    assert len(response.json()) == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert response.headers["cache-control"] == "no-store"
     assert local.get(path, headers={"Origin": "https://public.example"}).status_code == 401

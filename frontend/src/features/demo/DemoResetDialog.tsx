@@ -5,12 +5,14 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ApiError, resetDemoData } from "@/lib/api";
+import { invalidateOperationalQueries } from "@/lib/queries";
 
 interface DemoResetDialogProps {
   onResetComplete?: () => void;
+  compact?: boolean;
 }
 
-export function DemoResetDialog({ onResetComplete }: DemoResetDialogProps) {
+export function DemoResetDialog({ onResetComplete, compact = false }: DemoResetDialogProps) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -21,12 +23,7 @@ export function DemoResetDialog({ onResetComplete }: DemoResetDialogProps) {
       setErrorMsg(null);
       setOpen(false);
       onResetComplete?.();
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["rooms"] }),
-        queryClient.invalidateQueries({ queryKey: ["room"] }),
-        queryClient.invalidateQueries({ queryKey: ["cleaners"] }),
-        queryClient.invalidateQueries({ queryKey: ["guest-requests"] }),
-      ]);
+      await invalidateOperationalQueries(queryClient);
     },
     onError: (err) => {
       setErrorMsg(err instanceof ApiError ? err.message : "Failed to reset demo data.");
@@ -44,24 +41,29 @@ export function DemoResetDialog({ onResetComplete }: DemoResetDialogProps) {
       }}
     >
       <Dialog.Trigger asChild>
-        <Button variant="outline" size="sm" className="min-h-11 shrink-0">
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label="Reset demo"
+          className={compact ? "min-h-11 min-w-11 px-2.5 sm:min-h-9" : "min-h-9 shrink-0"}
+        >
           <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset demo</span>
+          <span className={compact ? "sr-only sm:not-sr-only" : undefined}>Reset</span>
         </Button>
       </Dialog.Trigger>
 
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-zinc-950/40 backdrop-blur-[1px]" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-[1px]" />
         <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[#E6E4DE] bg-white p-5 shadow-xl outline-none">
           <div className="flex items-start justify-between gap-3">
             <div>
               <Dialog.Title className="text-base font-semibold text-zinc-900">
-                Reset demo data?
+                Reset 200-room demo data?
               </Dialog.Title>
               <Dialog.Description className="mt-1.5 text-xs leading-relaxed text-zinc-600">
-                This restores the initial 10 fictional rooms (101–110), 4 staff members, turnover
-                tasks, and sample guest requests. Any changes made during this session will be
-                cleared.
+                This clears current changes and restores all 200 rooms (Floors 1–20), 16
+                housekeeping staff members, turnover tasks, active preferences, and sample guest
+                requests.
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>

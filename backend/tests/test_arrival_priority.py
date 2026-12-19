@@ -41,6 +41,9 @@ def test_room_priority_and_stable_order(
     monkeypatch.setattr(rooms_api, "datetime", FrozenClock)
     monkeypatch.setattr(rooms, "get_settings", lambda: SimpleNamespace(hotel_tz=HOTEL))
     by_number = {room.number: room for room in db_session.scalars(select(Room))}
+    for room in by_number.values():
+        if room.floor > 1:
+            room.next_arrival_at = None
     by_number["102"].next_arrival_at = datetime(2026, 10, 24, 23, tzinfo=UTC)
     by_number["107"].next_arrival_at = datetime(2026, 10, 24, 22, 59, tzinfo=UTC)
     by_number["110"].next_arrival_at = datetime(2026, 10, 24, 22, 59, tzinfo=UTC)
@@ -50,15 +53,17 @@ def test_room_priority_and_stable_order(
     db_session.commit()
 
     ready = client.get("/api/v1/rooms", params={"status": "ready"}).json()
-    assert [room["number"] for room in ready] == ["107", "110", "102"]
-    assert [room["is_arriving_today"] for room in ready] == [True, True, False]
-    assert ready[0]["arrival_label"] == "Check-in today at 23:59"
-    assert ready[-1]["arrival_label"] == "Check-in tomorrow at 00:00"
-    details = client.get(f"/api/v1/rooms/{ready[0]['id']}").json()
-    assert details["arrival_label"] == ready[0]["arrival_label"]
+    ready_f1 = [room for room in ready if room["floor"] == 1]
+    assert [room["number"] for room in ready_f1] == ["107", "110", "102"]
+    assert [room["is_arriving_today"] for room in ready_f1] == [True, True, False]
+    assert ready_f1[0]["arrival_label"] == "Check-in today at 23:59"
+    assert ready_f1[-1]["arrival_label"] == "Check-in tomorrow at 00:00"
+    details = client.get(f"/api/v1/rooms/{ready_f1[0]['id']}").json()
+    assert details["arrival_label"] == ready_f1[0]["arrival_label"]
     dirty = client.get("/api/v1/rooms", params={"status": "dirty"}).json()
-    assert [room["number"] for room in dirty] == ["105", "103", "108"]
-    assert dirty[1]["arrival_label"] is None
+    dirty_f1 = [room for room in dirty if room["floor"] == 1]
+    assert [room["number"] for room in dirty_f1] == ["105", "103", "108"]
+    assert dirty_f1[1]["arrival_label"] is None
 
 
 def test_reset_reseeds_arrivals_for_current_hotel_day(client: TestClient, monkeypatch) -> None:

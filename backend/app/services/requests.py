@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -140,6 +140,7 @@ def _hydrate_requests(db: Session, requests: list[GuestRequest]) -> list[GuestRe
                 id=req.id,
                 room_id=req.room_id,
                 room_number=room.number,
+                room_floor=room.floor,
                 room_type=room.room_type,
                 stay_id=req.stay_id,
                 is_current_stay=is_current_stay,
@@ -354,18 +355,19 @@ def submit_guest_request(
         return _hydrate_requests(db, [req])[0], True
 
 
-def list_guest_requests(
+def list_guest_requests_page(
     db: Session,
     status_filter: str | None = None,
     *,
+    floor: int | None = None,
+    room_id: int | None = None,
+    search: str | None = None,
     limit: int = 25,
     offset: int = 0,
-) -> list[GuestRequestOut]:
+) -> tuple[list[GuestRequestOut], int]:
     with db.begin():
         now_utc = datetime.now(UTC)
-        query = select(GuestRequest).order_by(
-            GuestRequest.created_at.desc(), GuestRequest.id.desc()
-        )
+        query = select(GuestRequest).join(Room, GuestRequest.room_id == Room.id)
 
         if status_filter == "attention":
             cutoff = now_utc - INTERRUPTED_THRESHOLD
@@ -389,8 +391,37 @@ def list_guest_requests(
                 ) from exc
             query = query.where(GuestRequest.status == enum_status)
 
-        reqs = db.scalars(query.limit(limit).offset(offset)).all()
-        return _hydrate_requests(db, list(reqs))
+        if floor is not None:
+            query = query.where(Room.floor == floor)
+        if room_id is not None:
+            query = query.where(GuestRequest.room_id == room_id)
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            query = query.where(
+                or_(
+                    Room.number.ilike(term),
+                    GuestRequest.original_message.ilike(term),
+                    GuestRequest.review_reason.ilike(term),
+                )
+            )
+
+        total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        ordered = query.order_by(GuestRequest.created_at.desc(), GuestRequest.id.desc())
+        reqs = db.scalars(ordered.limit(limit).offset(offset)).all()
+        return _hydrate_requests(db, list(reqs)), total
+
+
+def list_guest_requests(
+    db: Session,
+    status_filter: str | None = None,
+    *,
+    limit: int = 25,
+    offset: int = 0,
+) -> list[GuestRequestOut]:
+    items, _total = list_guest_requests_page(
+        db, status_filter=status_filter, limit=limit, offset=offset
+    )
+    return items
 
 
 def get_guest_request(db: Session, request_id: int) -> GuestRequestOut:

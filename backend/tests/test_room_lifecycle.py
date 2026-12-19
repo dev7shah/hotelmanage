@@ -81,8 +81,9 @@ def test_room_retrieval_and_seeded_data(client: TestClient) -> None:
     rooms_resp = client.get("/api/v1/rooms")
     assert rooms_resp.status_code == 200
     rooms = rooms_resp.json()
-    assert len(rooms) == 10
-    assert sorted(r["number"] for r in rooms) == [str(n) for n in range(101, 111)]
+    assert len(rooms) == 200
+    expected_numbers = sorted(f"{f}{u:02d}" for f in range(1, 21) for u in range(1, 11))
+    assert sorted(r["number"] for r in rooms) == expected_numbers
 
     r101 = _room_by_number(rooms, "101")
     r102 = _room_by_number(rooms, "102")
@@ -101,8 +102,9 @@ def test_room_retrieval_and_seeded_data(client: TestClient) -> None:
 
     # Status query filter
     dirty_only = client.get("/api/v1/rooms", params={"status": "dirty"}).json()
-    assert len(dirty_only) == 3
+    assert len(dirty_only) >= 3
     assert all(r["status"] == RoomStatus.DIRTY for r in dirty_only)
+    assert {"103", "105", "108"}.issubset({r["number"] for r in dirty_only})
 
     # Room detail hydration includes tasks and room guest requests
     detail_resp = client.get(f"/api/v1/rooms/{r104['id']}")
@@ -116,7 +118,7 @@ def test_room_retrieval_and_seeded_data(client: TestClient) -> None:
 
     cleaners_resp = client.get("/api/v1/cleaners")
     assert cleaners_resp.status_code == 200
-    assert len(cleaners_resp.json()) == 4
+    assert len(cleaners_resp.json()) == 16
 
 
 def test_successful_checkout_preserves_history_and_cancels_stay_tasks(

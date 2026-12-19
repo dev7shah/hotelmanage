@@ -46,11 +46,12 @@ def test_demo_reset_requires_confirmation_and_restores_seeded_state(
     assert reset_resp.status_code == 200
     body = reset_resp.json()
     assert body["status"] == "reset"
-    assert body["rooms_seeded"] == 10
-    assert body["cleaners_seeded"] == 4
+    assert body["rooms_seeded"] == 200
+    assert body["cleaners_seeded"] == 16
 
     rooms_after = client.get("/api/v1/rooms").json()
-    assert sorted(r["number"] for r in rooms_after) == [str(n) for n in range(101, 111)]
+    expected_numbers = sorted(f"{f}{u:02d}" for f in range(1, 21) for u in range(1, 11))
+    assert sorted(r["number"] for r in rooms_after) == expected_numbers
     r101_after = _room_by_number(rooms_after, "101")
     r103_after = _room_by_number(rooms_after, "103")
     r104_after = _room_by_number(rooms_after, "104")
@@ -110,8 +111,16 @@ def test_late_ai_response_after_demo_reset_cannot_mutate_fresh_rooms(
 
     total_notes = db_session.scalar(select(func.count(GuestNote.id)))
     total_reqs = db_session.scalar(select(func.count(GuestRequest.id)))
-    assert total_notes == 1  # only seeded Room 104 note
-    assert total_reqs == 2  # only seeded Room 104 & 106 requests
+    assert total_notes >= 1
+    assert total_reqs >= 2
+    assert (
+        db_session.scalar(
+            select(func.count(GuestRequest.id)).where(
+                GuestRequest.room_id == fresh_101["id"],
+            )
+        )
+        == 0
+    )
     assert (
         db_session.scalar(
             select(func.count(GuestRequest.id)).where(
@@ -134,5 +143,14 @@ def test_concurrent_demo_resets_serialize_without_conflicts(db_session: Session)
             f.result()
 
     db_session.expire_all()
-    assert db_session.scalar(select(func.count(Room.id))) == 10
-    assert db_session.scalar(select(func.count(Task.id))) == 4
+    assert db_session.scalar(select(func.count(Room.id))) == 200
+    dirty_count = db_session.scalar(
+        select(func.count(Room.id)).where(Room.status == RoomStatus.DIRTY)
+    )
+    pending_turnovers = db_session.scalar(
+        select(func.count(Task.id)).where(
+            Task.type == "turnover_cleaning",
+            Task.status == "pending",
+        )
+    )
+    assert dirty_count == pending_turnovers

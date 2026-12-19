@@ -43,6 +43,7 @@ def create_app(*, local_development: bool = False) -> FastAPI:
             "X-Hotel-Checkout-Time",
             "X-Server-Time",
             "X-Board-Snapshot-Time",
+            "X-Total-Count",
         ],
     )
 

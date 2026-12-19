@@ -1,10 +1,17 @@
-# Butler Housekeeping Board
+# Butler Housekeeping Operations Platform
 
-A small hotel housekeeping board with room checkout, cleaner assignment, cleaning completion, and one AI feature. The guest demo accepts typed requests in English. Valid housekeeping tasks and notes reach the board, and unclear requests or provider failures go to the staff inbox.
+A hospitality housekeeping operations platform built for a **200-room hotel (20 floors, 10 rooms per floor)** with room-centric floor management, a unified task-centric queue, bulk cleaner assignment, staff workload balancing, simulated hotel-clock controls, and AI-assisted guest request extraction.
+
+## Workflows
+
+- **Rooms (`/staff/rooms`)** shows one floor at a time. Use Overdue prep, Arriving today or Dirty to filter the hotel, or switch to the paginated list. Type an exact room number and press Enter to open its details for checkout, cleaner assignment or task completion.
+- **Tasks (`/staff/tasks`)** groups work into All pending, Urgent, Unassigned and My Work. Staff can see deadlines and guest instructions, assign or complete individual tasks, or select pending tasks on the current page to assign them together.
+- **Staff (`/staff/staff`):** Cleaner workload view across 16 housekeeping attendants showing actual pending turnover/service counts, urgent tasks, assigned floors, today's completions, and a drill-down task drawer.
+- **Guest Requests (`/staff/requests`) & Guest Demo (`/guest`):** Typed guest requests routed through Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) with deterministic grounding checks and human-in-the-loop Inbox review.
 
 ## Run locally
 
-Use Docker Compose, Python 3.12+, uv, and Node.js 22.12+. From the repository root:
+Use Docker Compose, Python 3.12+, `uv`, and Node.js 22.12+. From the repository root:
 
 ```sh
 docker compose up -d --wait postgres
@@ -27,15 +34,32 @@ npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:5173/. The local launcher listens on loopback and requires a local database. The regular API entry point always checks the reviewer key, including when started on a developer's machine.
+Open `http://127.0.0.1:5173/`. The local launcher binds to loopback, requires a local database, and permits keyless local Vite requests while keeping the standard `app.main:app` entry point locked behind `REVIEWER_KEY` and `BOOKING_EVENT_KEY`.
 
-On the hosted demo, the full reviewer URL opens the Board, Inbox, and Guest demo without an account or setup. Everyone with that link shares one fictional hotel and can see each other's changes. The front end reads the key from the URL fragment, stores it in the current tab, and sends it in the Authorization header. Share the full link privately with reviewers. The booking endpoint uses a separate server-side key.
+On the hosted demo, open the reviewer link (`https://your-demo.example/#review=YOUR_REVIEWER_KEY`). The frontend reads the fragment, stores it in tab-scoped `sessionStorage`, and sends it in the `Authorization: Bearer` header.
+
+## Database migrations, expansion, and seeding
+
+- **Schema migrations (`backend/alembic/`):** `0004_scale_200_rooms` adds `rooms.floor`, `tasks.estimated_minutes`, `tasks.due_at`, and composite indexes for floor, status, type, assignment, and completion queries. Existing rows are backfilled in place (`floor` derived from room number) without deleting data.
+- **Idempotent seeding (`backend/app/seed.py`):** Running `uv run --no-sync python -m app.seed` inserts only missing cleaners (up to 16) and missing rooms (`101–110` .. `2001–2010`), preserving existing rooms, stays, tasks, notes, and requests on upgraded databases. Running it repeatedly is a no-op.
+- **Demo reset:** `POST /api/v1/demo/reset` works only when `DEMO_RESET_ENABLED=true` and restores the 200-room fictional dataset cleanly under an exclusive Postgres advisory lock.
+
+## Architecture highlights
+
+- **Hotel-wide overview & lightweight map:** `GET /api/v1/rooms/overview` runs aggregate SQL counts across all 200 rooms and 20 floors; `GET /api/v1/rooms/board` returns compact tile summaries in constant bulk queries (avoiding N+1 fetches and omitting full task history until a room is opened).
+- **Server-side pagination & sorting:** `GET /api/v1/rooms/list`, `GET /api/v1/tasks`, and `GET /api/v1/guest-requests` apply SQL filtering, priority ranking, and `LIMIT`/`OFFSET` pagination before hydrating related entities.
+- **Deterministic task priority rules:** Pending tasks sort in 5 SQL-evaluated priority ranks aligned with `Europe/London` hotel time (and optional simulated `?at=` timestamp):
+  1. Overdue room prep (`dirty` turnover past `next_arrival_at`) or overdue `due_at` (`urgent`)
+  2. Dirty room check-in or `due_at` within 60 minutes (`urgent`)
+  3. Pending guest service requests (`amenity_delivery`, `other_housekeeping`) (`high`)
+  4. Dirty rooms arriving later today (`high`)
+  5. Routine `stayover_cleaning` and future/unscheduled turnovers (`normal`/`low`)
+  Service tasks without an explicit `due_at` never invent an arrival deadline.
+- **Bulk cleaner assignment:** `PATCH /api/v1/tasks/bulk-assignment` validates cleaner and task IDs, locks affected `rooms` then `tasks` in ascending ID order to prevent deadlocks, rejects non-pending tasks atomically (`409 Conflict` with full rollback), and commits cleanly.
 
 ## Cloudflare Workers AI
 
-From your Cloudflare dashboard, open **Workers AI → Use REST API**. Create a Workers AI API token for your account and copy the Account ID. Keep the account on Workers Free for the demo. [Cloudflare REST setup](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) · [Free allowance](https://developers.cloudflare.com/workers-ai/platform/pricing/)
-
-Set these in the ignored `backend/.env` file for local use or in the Render backend environment for hosting.
+Set these in `backend/.env` locally or Render's environment for live AI extraction:
 
 ```dotenv
 CLOUDFLARE_ACCOUNT_ID=your-account-id
@@ -43,44 +67,14 @@ CLOUDFLARE_API_TOKEN=your-workers-ai-token
 CLOUDFLARE_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
 ```
 
-From `backend/`, run the assignment's mixed request once before running the wider eval.
+Verify a single mixed request with:
 
 ```sh
+cd backend
 uv run --no-sync python -m scripts.eval_ai --case required_mixed_request
 ```
 
-The backend sends the guest message and extraction schema to Workers AI. It validates the response and checks that tasks and notes are grounded in the message before saving them. Provider errors or unclear outputs leave the original message in the Inbox for review. Cloudflare has a 25-second total request deadline, and the browser allows 35 seconds for a receipt. Retrying the same draft in the same tab reuses the submission ID. Restart the backend after changing its environment.
-
-## Demo
-
-1. Open **Guest demo** on a fresh board and send “Can I have extra towels, and please skip cleaning today?” The request uses room 101's active stay.
-2. Open room 101 to find the resulting task and note. If the provider is unavailable, open **Inbox** to review the preserved message and add the task and note manually.
-3. Check out room 101. It moves to Dirty with one turnover task. Assign a cleaner and mark the turnover done. The room moves to Ready.
-
-Demo reset works only when `DEMO_RESET_ENABLED=true`. It clears the shared fictional board and restores the ten sample rooms. Today's arrivals come first within each status group, using the hotel calendar and room number as the tie-breaker.
-
-The fictional hotel's defaults are `Europe/London`, check-in opens at `15:00`, and checkout is due by `11:00`. Set `HOTEL_TIMEZONE`, `HOTEL_CHECKIN_TIME`, and `HOTEL_CHECKOUT_TIME` on the API to change them. Seeded arrivals use check-in opening as the room-preparation target. A guest can arrive later or check out earlier. Room status follows checkout, check-in events, and task completion. The clock only updates timing labels.
-
-### Booking update sample
-
-Set `BOOKING_EVENT_KEY` to a distinct random value of 32+ characters in the backend environment before startup. From a freshly seeded board, send these in order from a shell with the same value.
-
-```sh
-while IFS= read -r event; do
-  curl --fail-with-body --silent --show-error \
-    -H "Authorization: Bearer $BOOKING_EVENT_KEY" \
-    -H 'Content-Type: application/json' --data "$event" \
-    http://127.0.0.1:8000/api/v1/booking-events
-  printf '\n'
-done <<'EVENTS'
-{"event_id":"e1","type":"checkout","room":"101","occurred_at":"2027-01-10T10:00:00Z"}
-{"event_id":"e1","type":"checkout","room":"101","occurred_at":"2027-01-10T10:00:00Z"}
-{"event_id":"e2","type":"checkin","room":"102","occurred_at":"2027-01-10T14:00:00Z"}
-{"event_id":"e3","type":"checkout","room":"102","occurred_at":"2027-01-10T09:00:00Z"}
-EVENTS
-```
-
-Room 101 should end Dirty with one pending turnover task. Room 102 should end Occupied.
+The backend saves the guest message in transaction 1, calls Cloudflare outside open database locks (25s deadline), validates and grounds every task/note quote against the message, and rechecks the stay in transaction 2. Unclear requests, high quantities (`>10`), or provider errors stay in the Guest Requests Inbox for staff resolution.
 
 ## Verify
 
@@ -96,14 +90,10 @@ npx --no-install tsc -b
 npm run build
 ```
 
-The suite migrates the separate `TEST_DATABASE_URL`. Compose creates `butler_test` when it initializes a new volume. Tests mock model calls. The app can run without an AI key, with custom requests routed to staff review in that case.
+## Deploy (Neon + Render + Vercel)
 
-## Deploy
+1. Provision Neon PostgreSQL (`DATABASE_URL` with TLS). **Do not reset a populated production database automatically**; the Render build runs `alembic upgrade head` and idempotent `python -m app.seed`, which preserves existing rows while expanding schema/missing rooms safely.
+2. Deploy the backend via [`render.yaml`](render.yaml) (generates `REVIEWER_KEY` and `BOOKING_EVENT_KEY`, verifies `/health`).
+3. Deploy the frontend on Vercel (`frontend` root, Vite preset, `dist` output, `VITE_API_URL` pointing to the Render HTTPS origin, and `ALLOWED_ORIGINS` set on Render to match Vercel).
 
-1. Create a dedicated fictional-demo database on Neon Free. Set Render's secret `DATABASE_URL` to the Neon connection string with TLS enabled. [Neon plans](https://neon.com/docs/introduction/plans)
-2. Run the [Render blueprint](render.yaml) from the repo root. Its build installs locked Python dependencies, runs `alembic upgrade head`, and seeds an empty database. It generates separate reviewer and booking keys and uses `/health` to check connectivity. Set a provider key only in the backend environment when ready to verify live AI. [Backend environment](backend/.env.example)
-3. On Vercel use `frontend` as the root directory, the Vite preset, and `dist` as the output. Set `VITE_API_URL` to the HTTPS Render origin. Set Render's `ALLOWED_ORIGINS` to the exact Vercel production origin. If you change a Vite environment variable, rebuild. [Vite deployment](https://vercel.com/docs/frameworks/frontend/vite)
-4. Open a fresh browser profile with `https://your-demo.example/#review=YOUR_REVIEWER_KEY` and run the full walkthrough. Reload `/staff`, `/staff/inbox`, and `/guest`. Verify `/health` and that a room change survives an API restart. Confirm a real mixed request with the configured provider before describing AI as verified.
-5. Keep the demo available for at least two weeks. Render Free can sleep after 15 idle minutes, so the first load may take a minute. Neon Free can also suspend idle compute. Check remaining workspace quotas before sharing. [Render Free limits](https://render.com/docs/free) · [Neon Free limits](https://neon.com/docs/introduction/plans)
-
-See [architecture](docs/architecture.md) for the transaction model and [submission note](docs/submission-note.md) for the handoff.
+See [architecture](docs/architecture.md) and [codebase guide](docs/codebase-guide.md) for implementation details.

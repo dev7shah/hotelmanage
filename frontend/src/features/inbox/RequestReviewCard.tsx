@@ -14,6 +14,7 @@ import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ApiError, resolveGuestRequest } from "@/lib/api";
 import { formatRelativeAge } from "@/lib/hotel-time";
+import { invalidateOperationalQueries } from "@/lib/queries";
 import type {
   GuestNoteType,
   GuestRequest,
@@ -25,9 +26,10 @@ import type {
 interface RequestReviewCardProps {
   request: GuestRequest;
   now: number;
+  onInspectRoom?: (roomId: number, number: string, floor: number, roomType: string) => void;
 }
 
-export function RequestReviewCard({ request, now }: RequestReviewCardProps) {
+export function RequestReviewCard({ request, now, onInspectRoom }: RequestReviewCardProps) {
   const queryClient = useQueryClient();
   const [tasks, setTasks] = useState<ResolveTaskInput[]>(() =>
     (request.extracted_payload?.tasks ?? []).map((t) => ({
@@ -55,11 +57,7 @@ export function RequestReviewCard({ request, now }: RequestReviewCardProps) {
       resolveGuestRequest(request.id, payload),
     onSuccess: async () => {
       setLocalError(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["guest-requests"] }),
-        queryClient.invalidateQueries({ queryKey: ["rooms"] }),
-        queryClient.invalidateQueries({ queryKey: ["room", request.room_id] }),
-      ]);
+      await invalidateOperationalQueries(queryClient, request.room_id);
     },
     onError: (err) => {
       const msg = err instanceof ApiError ? err.message : "Failed to resolve request.";
@@ -126,10 +124,29 @@ export function RequestReviewCard({ request, now }: RequestReviewCardProps) {
       {/* Header row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="tabular-nums text-sm font-semibold text-zinc-900">
-            Room {request.room_number}
+          {onInspectRoom ? (
+            <button
+              type="button"
+              onClick={() =>
+                onInspectRoom(
+                  request.room_id,
+                  request.room_number,
+                  request.room_floor,
+                  request.room_type,
+                )
+              }
+              className="tabular-nums text-sm font-semibold text-zinc-900 underline-offset-2 hover:underline"
+            >
+              Room {request.room_number}
+            </button>
+          ) : (
+            <span className="tabular-nums text-sm font-semibold text-zinc-900">
+              Room {request.room_number}
+            </span>
+          )}
+          <span className="text-xs text-zinc-500">
+            Fl {request.room_floor} · {request.room_type}
           </span>
-          <span className="text-xs text-zinc-500">{request.room_type}</span>
           <StatusPill request={request} />
           {request.channel === "demo" ? <Tag tone="slate">Demo example</Tag> : null}
           {request.status === "processed" && request.tasks.length > 0 ? (

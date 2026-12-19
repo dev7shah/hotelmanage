@@ -136,26 +136,29 @@ export function formatRelativeAge(timestamp: string | number, now: number): stri
   return `${Math.floor(hours / 24)}d ago`;
 }
 
-export function getArrivalTiming(expectedAt: string | null, isDirty: boolean, now: number) {
-  if (!expectedAt) return null;
-  const remaining = Date.parse(expectedAt) - now;
-  if (!Number.isFinite(remaining)) return null;
-  if (remaining === 0 && isDirty) {
-    return { label: "Room prep due now", urgency: "overdue" } as const;
-  }
-  if (remaining < 0 && isDirty) {
+export function getDueTiming(remaining: number) {
+  if (remaining === 0) return { label: "Due now", urgency: "overdue" } as const;
+  if (remaining < 0) {
     const minutes = Math.floor(-remaining / MINUTE);
     return {
-      label: `Room prep overdue ${minutes ? formatMinutes(minutes) : "<1m"}`,
+      label: `Overdue ${minutes ? formatMinutes(minutes) : "<1m"}`,
       urgency: "overdue",
     } as const;
   }
-  if (remaining <= 0) return null;
-
+  if (remaining > HOUR) return null;
   const minutes = remaining < MINUTE ? "<1m" : formatMinutes(Math.ceil(remaining / MINUTE));
-  if (isDirty && remaining <= HOUR) {
-    return { label: `Room prep due in ${minutes}`, urgency: "soon" } as const;
+  return { label: `Due in ${minutes}`, urgency: "soon" } as const;
+}
+
+export function getArrivalTiming(expectedAt: string | null, isDirty: boolean, now: number) {
+  if (!expectedAt) return null;
+  const remaining = Date.parse(expectedAt) - now;
+  if (!Number.isFinite(remaining) || (!isDirty && remaining <= 0)) return null;
+  const timing = isDirty ? getDueTiming(remaining) : null;
+  if (timing) {
+    return { label: `Room prep ${timing.label.toLowerCase()}`, urgency: timing.urgency };
   }
+  const minutes = remaining < MINUTE ? "<1m" : formatMinutes(Math.ceil(remaining / MINUTE));
   return { label: `Check-in opens in ${minutes}`, urgency: "scheduled" } as const;
 }
 

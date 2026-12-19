@@ -21,6 +21,25 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+ROOM_TYPE_TURNOVER_MINUTES: dict[str, int] = {
+    "Standard Queen": 30,
+    "Twin Room": 30,
+    "Deluxe King": 35,
+    "Accessible King": 35,
+    "Junior Suite": 45,
+    "Executive Suite": 60,
+}
+
+
+def estimated_turnover_minutes(room_type: str) -> int:
+    return ROOM_TYPE_TURNOVER_MINUTES.get(room_type, 35)
+
+
+def infer_floor_from_room_number(number: str) -> int:
+    prefix = number[:-2] if len(number) >= 3 else ""
+    return int(prefix) if prefix.isdigit() and int(prefix) >= 1 else 1
+
+
 class RoomStatus(StrEnum):
     OCCUPIED = "occupied"
     DIRTY = "dirty"
@@ -75,10 +94,13 @@ class Room(Base):
     __tablename__ = "rooms"
     __table_args__ = (
         CheckConstraint("status IN ('occupied', 'dirty', 'ready')", name="ck_rooms_status"),
+        CheckConstraint("floor >= 1", name="ck_rooms_floor"),
+        Index("ix_rooms_status_floor", "status", "floor"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     number: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
+    floor: Mapped[int] = mapped_column(Integer, nullable=False, index=True, default=1)
     room_type: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default=RoomStatus.OCCUPIED)
     current_stay_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -146,6 +168,13 @@ class Task(Base):
             "quantity IS NULL OR (quantity >= 1 AND quantity <= 50)",
             name="ck_tasks_quantity",
         ),
+        CheckConstraint(
+            "estimated_minutes IS NULL OR (estimated_minutes >= 1 AND estimated_minutes <= 480)",
+            name="ck_tasks_estimated_minutes",
+        ),
+        Index("ix_tasks_status_type", "status", "type"),
+        Index("ix_tasks_assigned_status", "assigned_cleaner_id", "status"),
+        Index("ix_tasks_completed_at", "completed_at"),
         Index(
             "uq_room_one_pending_turnover",
             "room_id",
@@ -168,6 +197,8 @@ class Task(Base):
     type: Mapped[str] = mapped_column(String(32), nullable=False)
     description: Mapped[str] = mapped_column(String(255), nullable=False)
     quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    estimated_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default=TaskStatus.PENDING, index=True
     )

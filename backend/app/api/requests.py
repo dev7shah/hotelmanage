@@ -54,14 +54,45 @@ def submit_guest_demo_request(
 
 @router.get("", response_model=list[GuestRequestOut])
 def list_guest_requests(
+    response: Response,
     db: Annotated[Session, Depends(get_db)],
     status_filter: Annotated[str | None, Query(alias="status")] = None,
+    floor: Annotated[int | None, Query(ge=1, le=50)] = None,
+    room_id: Annotated[int | None, Query(ge=1)] = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 25,
     offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
 ) -> list[GuestRequestOut]:
-    return request_service.list_guest_requests(
-        db, status_filter=status_filter, limit=limit, offset=offset
+    items, total = request_service.list_guest_requests_page(
+        db,
+        status_filter=status_filter,
+        floor=floor,
+        room_id=room_id,
+        search=search,
+        limit=limit,
+        offset=offset,
     )
+    response.headers["X-Total-Count"] = str(total)
+    return items
+
+
+@router.get("/demo-rooms", response_model=list[GuestDemoRoomOut])
+def list_demo_rooms(db: Annotated[Session, Depends(get_db)]) -> list[GuestDemoRoomOut]:
+    with db.begin():
+        rows = db.scalars(
+            select(Room)
+            .where(Room.status == RoomStatus.OCCUPIED, Room.current_stay_id.is_not(None))
+            .order_by(Room.floor.asc(), Room.number.asc())
+        ).all()
+        return [
+            GuestDemoRoomOut(
+                room_id=room.id,
+                number=room.number,
+                stay_id=room.current_stay_id,
+            )
+            for room in rows
+            if room.current_stay_id is not None
+        ]
 
 
 @router.get("/demo-room", response_model=GuestDemoRoomOut)
@@ -70,7 +101,7 @@ def get_demo_room(db: Annotated[Session, Depends(get_db)]) -> GuestDemoRoomOut:
         room = db.scalar(
             select(Room)
             .where(Room.status == RoomStatus.OCCUPIED, Room.current_stay_id.is_not(None))
-            .order_by(Room.number)
+            .order_by(Room.floor.asc(), Room.number.asc())
             .limit(1)
         )
         if room is None or room.current_stay_id is None:
